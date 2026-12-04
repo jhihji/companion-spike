@@ -10,7 +10,7 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Companion Spike</title>
-  <script type="module" crossorigin src="./assets/index-C-lNQU2y.js"></script>
+  <script type="module" crossorigin src="./assets/index-CmAt0Eky.js"></script>
   <link rel="stylesheet" crossorigin href="./assets/index-CQtWV0dI.css">
 <link rel="manifest" href="./manifest.webmanifest"></head>
 <body class="bg-[#0f1115] text-[#e8eaed] antialiased">
@@ -26,7 +26,7 @@
     <section class="mt-8">
       <h2 class="text-lg font-medium">1 · Spracheingabe</h2>
       <div class="row">
-        <select id="sr-lang"><option value="de-DE">Deutsch</option><option value="en-US">Englisch</option></select>
+        <select id="sr-lang"><option value="de-DE">Deutsch</option><option value="en-US">Englisch (US)</option><option value="en-GB">Englisch (UK)</option><option value="en-AU">Englisch (AU)</option></select>
         <button id="sr-btn" class="btn">Zum Sprechen tippen</button>
       </div>
       <p id="sr-live" class="live" aria-live="polite">–</p>
@@ -45,7 +45,7 @@
     <section class="mt-8">
       <h2 class="text-lg font-medium">3 · Avatar (VRM)</h2>
       <p class="text-sm text-[#9aa0a6] mt-1">Eigene .vrm-Datei wählen (bleibt lokal). Gemessen werden Ladezeit und Bildrate.</p>
-      <div class="row"><input id="vrm-file" type="file" accept=".vrm,.glb" /></div>
+      <div class="row"><input id="vrm-file" type="file" /></div>
       <div id="stage" class="stage"><canvas id="cv"></canvas><span id="stage-hint">Noch kein Modell</span></div>
       <div class="row wrap" id="expr"></div>
       <div class="row"><button id="fps-btn" class="btn ghost" disabled>5 s Bildrate messen</button></div>
