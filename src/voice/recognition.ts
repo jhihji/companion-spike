@@ -12,7 +12,7 @@ export function initRecognition() {
   if (!Ctor) { btn.disabled = true; live.textContent = 'Spracherkennung hier nicht verfügbar.'; setReport('speechRecognition', 'unavailable'); return; }
 
   let rec: SpeechRecognitionLike | null = null;
-  let t0 = 0, tFirst = 0;
+  let t0 = 0, tFirst = 0, gotResult = false;
   const stop = () => rec?.stop();
 
   btn.addEventListener('click', () => {
@@ -20,9 +20,10 @@ export function initRecognition() {
     rec = new Ctor();
     const lang = langSel.value;
     rec.lang = lang; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-    t0 = performance.now(); tFirst = 0;
+    t0 = performance.now(); tFirst = 0; gotResult = false; live.textContent = '… (noch nichts erkannt)';
     rec.onstart = () => { btn.textContent = 'Zuhören … (tippen zum Stoppen)'; btn.classList.add('on'); write(`start ${lang}`); };
     rec.onresult = (e) => {
+      gotResult = true;
       if (!tFirst) tFirst = performance.now() - t0;
       let text = '';
       for (let i = e.resultIndex; i < e.results.length; i++) text += e.results[i][0].transcript;
@@ -34,8 +35,10 @@ export function initRecognition() {
         write(`final (${text.length} Zeichen)`);
       }
     };
-    rec.onerror = (e) => { write(`Fehler: ${e.error}`); results[lang] = { ok: false, error: e.error }; setReport('speechRecognition', results); };
-    rec.onend = () => { btn.textContent = 'Zum Sprechen tippen'; btn.classList.remove('on'); rec = null; write('ende'); };
+    rec.onerror = (e) => { write(`Fehler: ${e.error} nach ${Math.round(performance.now() - t0)} ms`); results[lang] = { ok: false, error: e.error }; setReport('speechRecognition', results); };
+    rec.onend = () => {
+      if (!gotResult) { const l = langSel.value; write(`Ende ohne Ergebnis nach ${Math.round(performance.now() - t0)} ms`); if (!results[l]) { results[l] = { ok: false, error: 'no-result' }; setReport('speechRecognition', results); } }
+      btn.textContent = 'Zum Sprechen tippen'; btn.classList.remove('on'); rec = null; write('ende'); };
     try { rec.start(); } catch (err) { write('start fehlgeschlagen: ' + String(err)); rec = null; }
   });
 }
