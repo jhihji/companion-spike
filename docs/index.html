@@ -11,9 +11,9 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mika</title>
-  <script type="module" crossorigin src="./assets/main-C7ozOhHY.js"></script>
+  <script type="module" crossorigin src="./assets/main-DPvk_EoH.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/env-CDUCAGgZ.js">
-  <link rel="stylesheet" crossorigin href="./assets/main-DMrYmxR4.css">
+  <link rel="stylesheet" crossorigin href="./assets/main-D6t8MS6i.css">
 <link rel="manifest" href="./manifest.webmanifest"></head>
 <body>
   <div id="app">
@@ -51,11 +51,30 @@
         <label>Voice <select id="s-voice"></select></label>
         <label>Pitch <input id="s-pitch" type="range" min="0.6" max="1.8" step="0.05" /></label>
         <label>Speed <input id="s-rate" type="range" min="0.7" max="1.5" step="0.05" /></label>
-        <div class="row"><button type="button" id="s-test">Test voice</button><button type="button" id="s-clear">Clear conversation</button></div>
+        <label class="inline"><input id="s-usemem" type="checkbox" /> Use memory in conversations</label>
+        <div class="row"><button type="button" id="s-memory">Memory</button><button type="button" id="s-clear">Clear chat history</button></div>
+        <div class="row"><button type="button" id="s-test">Test voice</button></div>
         <div class="row"><button type="button" id="s-model">Replace model</button><button type="button" id="s-del">Delete model</button></div>
         <pre id="s-diag"></pre>
         <div class="row"><button type="button" id="s-copy">Copy report</button><button value="close" class="primary">Done</button></div>
         <p class="hint">Everything you say stays on this device. <a href="spike.html">Test page</a></p>
+      </form>
+    </dialog>
+
+    <dialog id="memory">
+      <form method="dialog">
+        <h2>Memory</h2>
+        <p class="hint">Stored only on this device. I only use what you keep.</p>
+        <h3 id="m-pending-h" hidden>Suggested</h3>
+        <ul id="m-pending" class="mem"></ul>
+        <h3>Remembered</h3>
+        <ul id="m-facts" class="mem"></ul>
+        <h3>Summary</h3>
+        <p id="m-summary" class="hint"></p>
+        <div class="row"><button type="button" id="m-sum-del">Delete summary</button></div>
+        <div class="row"><button type="button" id="m-export">Export</button><label class="filebtn small">Import<input id="m-import" type="file" /></label><button type="button" id="m-wipe">Delete all memory</button></div>
+        <p id="m-msg" class="hint" role="status"></p>
+        <div class="row"><button value="close" class="primary">Done</button></div>
       </form>
     </dialog>
   </div>
