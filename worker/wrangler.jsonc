@@ -1,0 +1,17 @@
+{
+  "name": "companion-proxy",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  // Kein KV, kein R2, kein D1, keine Durable Objects: nichts wird gespeichert.
+  "observability": { "enabled": false },
+  "ai": { "binding": "AI" },
+  "ratelimits": [
+    { "name": "RL", "namespace_id": "1001", "simple": { "limit": 15, "period": 60 } }
+  ],
+  "vars": {
+    "LLM_PROVIDER": "workers-ai",
+    "LLM_MODEL": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
+    // Eigene Origin eintragen, z. B. https://DEINNAME.github.io (ohne Pfad)
+    "ALLOWED_ORIGINS": "https://DEINNAME.github.io"
+  }
+}
