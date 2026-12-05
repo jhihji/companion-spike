@@ -1,0 +1,1 @@
+var e={};function t(t,n){e[t]=n;let r=document.getElementById(`report`);r&&(r.value=JSON.stringify(e,null,2))}export{t as n,e as t};
