@@ -1,9 +1,9 @@
 import type { Mood } from '../core/mood';
 
 /** Kleine Körperbewegungen als Pose-Offsets (Radiant), additiv auf die Grundhaltung. */
-export interface Pose { headX: number; headY: number; headZ: number; chestX: number; spineZ: number; shoulderL: number; shoulderR: number }
-export const ZERO: Pose = { headX: 0, headY: 0, headZ: 0, chestX: 0, spineZ: 0, shoulderL: 0, shoulderR: 0 };
-export type GestureName = 'nod' | 'nodSmall' | 'shrug' | 'tiltAway' | 'surprise' | 'thinkUp' | 'glance';
+export interface Pose { headX: number; headY: number; headZ: number; chestX: number; spineZ: number; shoulderL: number; shoulderR: number; hipsY: number; hipsZ: number }
+export const ZERO: Pose = { headX: 0, headY: 0, headZ: 0, chestX: 0, spineZ: 0, shoulderL: 0, shoulderR: 0, hipsY: 0, hipsZ: 0 };
+export type GestureName = 'nod' | 'nodSmall' | 'shrug' | 'tiltAway' | 'surprise' | 'thinkUp' | 'glance' | 'bounce' | 'sway' | 'tease';
 
 /** 0 → 1 → 0 mit weichem Anstieg (bis a), Halten (bis b) und Abfall. */
 export function envelope(p: number, a = 0.25, b = 0.7): number {
@@ -14,7 +14,7 @@ export function envelope(p: number, a = 0.25, b = 0.7): number {
   return s((1 - p) / (1 - b));
 }
 
-export const DURATION: Record<GestureName, number> = { nod: 0.8, nodSmall: 0.55, shrug: 1.3, tiltAway: 1.8, surprise: 1.1, thinkUp: 2.4, glance: 1.4 };
+export const DURATION: Record<GestureName, number> = { nod: 0.8, nodSmall: 0.55, shrug: 1.3, tiltAway: 1.8, surprise: 1.1, thinkUp: 2.4, glance: 1.4, bounce: 0.7, sway: 2.2, tease: 1.6 };
 
 /** Pose einer Geste zum Zeitpunkt p (0..1). dir (+1/-1) spiegelt seitliche Bewegungen. */
 export function gesturePose(name: GestureName, p: number, dir = 1): Partial<Pose> {
@@ -27,13 +27,16 @@ export function gesturePose(name: GestureName, p: number, dir = 1): Partial<Pose
     case 'surprise': { const s = envelope(p, 0.12, 0.5); return { headX: -0.11 * s, chestX: -0.04 * s }; }
     case 'thinkUp': return { headX: -0.09 * e, headY: 0.16 * dir * e, headZ: -0.05 * dir * e };
     case 'glance': return { headY: 0.2 * dir * envelope(p, 0.2, 0.6) };
+    case 'bounce': return { hipsY: 0.012 * Math.sin(p * Math.PI), headX: 0.04 * Math.sin(p * Math.PI * 2), chestX: -0.015 * Math.sin(p * Math.PI) };
+    case 'sway': return { hipsZ: 0.045 * dir * Math.sin(p * Math.PI * 2), spineZ: -0.03 * dir * Math.sin(p * Math.PI * 2), headZ: 0.05 * dir * Math.sin(p * Math.PI * 2 + 0.5) * envelope(p, 0.15, 0.85) };
+    case 'tease': { const s = envelope(p, 0.25, 0.65); return { headZ: 0.11 * dir * s, headY: -0.07 * dir * s, chestX: 0.025 * s, shoulderL: 0.05 * s * (dir > 0 ? 1 : 0), shoulderR: -0.05 * s * (dir > 0 ? 0 : 1) }; }
   }
 }
 
 /** Welche Gesten zu einer Stimmung passen (Reihenfolge = Gewicht, die erste ist die häufigste). */
 export const MOOD_GESTURES: Record<Mood, GestureName[]> = {
-  neutral: [], happy: ['nod', 'nodSmall'], warm: ['nodSmall', 'tiltAway'], surprised: ['surprise'],
-  thinking: ['thinkUp', 'glance'], cheeky: ['shrug', 'glance', 'tiltAway'],
+  neutral: [], happy: ['bounce', 'nod', 'nodSmall'], warm: ['nodSmall', 'tiltAway', 'sway'], surprised: ['surprise'],
+  thinking: ['thinkUp', 'glance'], cheeky: ['tease', 'shrug', 'sway', 'glance', 'tiltAway'],
 };
 
 export function pickGesture(mood: Mood, rnd: () => number = Math.random): GestureName | null {

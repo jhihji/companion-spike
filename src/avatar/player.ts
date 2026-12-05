@@ -4,11 +4,8 @@ import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import type { Mood } from '../core/mood';
 import { GesturePlayer, pickGesture, type GestureName } from './gestures';
 
-const EXPR = ['happy', 'relaxed', 'surprised'] as const;
-const MOOD_TARGET: Record<Mood, Partial<Record<(typeof EXPR)[number], number>>> = {
-  neutral: {}, thinking: {}, happy: { happy: 0.7 }, warm: { relaxed: 0.8, happy: 0.2 },
-  surprised: { surprised: 0.8 }, cheeky: { happy: 0.55, relaxed: 0.2 },
-};
+import { EXPR, EXPR_RATE, MOOD_TARGET, MOUTH_RATE, blinkScale, mouthShape } from './expression';
+import { computeFraming } from './framing';
 
 export interface LoadInfo { sizeMB: number; loadMs: number; expressions: string[] }
 
@@ -28,6 +25,8 @@ export class AvatarPlayer {
   mouthOverride: number | null = null;
   private lookX = 0; private lookTargetX = 0; private lookY = 0; private lookTargetY = 0; private nextGlance = 4;
   private gestures = new GesturePlayer();
+  private topY = 1.6; private hipsBase = 0; private insetProbe: HTMLElement | null = null;
+  private shiftZ = 0; private shiftTarget = 0; private nextShift = 5; private nextMoodGesture = 3;
   private nextSpeakNod = 2; private nextListenNod = 3;
   /** Wird auf true gesetzt, solange Gesten erlaubt sind (aus bei reduzierter Bewegung). */
   private calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -67,18 +66,23 @@ export class AvatarPlayer {
     this.frameCamera();
   }
 
+  /** Sicherheitsabstand oben (Notch, Dynamic Island) in Pixeln. */
+  private insetTop(): number {
+    if (typeof document === 'undefined') return 0;
+    if (!this.insetProbe) {
+      const d = document.createElement('div');
+      d.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;padding-top:max(env(safe-area-inset-top),var(--test-inset,0px))';
+      document.body.append(d); this.insetProbe = d;
+    }
+    return parseFloat(getComputedStyle(this.insetProbe).paddingTop) || 0;
+  }
+
   private frameCamera() {
-    const head = this.vrm?.humanoid?.getNormalizedBoneNode('head');
-    const hy = head ? head.getWorldPosition(new THREE.Vector3()).y : 1.45;
-    // Sichtbare Höhe etwa 0,95 m (Kopf bis Brust), bei schmalen Bildschirmen weiter weg.
-    const vfov = (this.camera.fov * Math.PI) / 180;
-    const wantH = 1.25, wantW = 0.35;
-    const dH = wantH / (2 * Math.tan(vfov / 2));
-    const dW = wantW / (2 * Math.tan(vfov / 2) * this.camera.aspect);
-    const d = Math.max(dH, dW);
-    const ty = hy - 0.28 * wantH;
-    this.camera.position.set(0, ty, d);
-    this.camera.lookAt(0, ty, 0);
+    const h = Math.max(1, (this.canvas.parentElement ?? this.canvas).getBoundingClientRect().height);
+    // Oben bleibt Platz für Notch und Kopfleiste (ca. 56 px) plus etwas Luft; die Ohren sind Teil des Scheitels.
+    const f = computeFraming({ topY: this.topY, aspect: this.camera.aspect, fovDeg: this.camera.fov, viewportH: h, topMarginPx: this.insetTop() + 72 });
+    this.camera.position.set(0, f.targetY, f.distance);
+    this.camera.lookAt(0, f.targetY, 0);
   }
 
   async loadBlob(blob: Blob): Promise<LoadInfo> {
@@ -97,6 +101,9 @@ export class AvatarPlayer {
       this.vrm = v;
       this.scene.add(v.scene);
       this.relaxArms();
+      v.scene.updateMatrixWorld(true);
+      this.topY = new THREE.Box3().setFromObject(v.scene).max.y;
+      this.hipsBase = v.humanoid?.getNormalizedBoneNode('hips')?.position.y ?? 0;
       this.frameCamera();
       return { sizeMB: Number((blob.size / 1048576).toFixed(2)), loadMs: Math.round(performance.now() - t0), expressions: v.expressionManager ? Object.keys(v.expressionManager.expressionMap) : [] };
     } finally { URL.revokeObjectURL(url); }
@@ -119,20 +126,22 @@ export class AvatarPlayer {
       const em = v.expressionManager;
       if (em) {
         const tgt = MOOD_TARGET[this.mood];
-        for (const e of EXPR) { const g = tgt[e] ?? 0; this.cur[e] = (this.cur[e] ?? 0) + (g - (this.cur[e] ?? 0)) * Math.min(1, dt * 5); em.setValue(e, this.cur[e]); }
+        for (const e of EXPR) { const g = tgt[e] ?? 0; this.cur[e] = (this.cur[e] ?? 0) + (g - (this.cur[e] ?? 0)) * Math.min(1, dt * EXPR_RATE); em.setValue(e, this.cur[e]); }
+        const happy = this.cur.happy ?? 0;
         this.nextBlink -= dt;
         if (this.nextBlink <= 0 && this.blinkT < 0) { this.blinkT = 0; this.nextBlink = 2 + Math.random() * 3.5; }
-        if (this.blinkT >= 0) { this.blinkT += dt; const p = this.blinkT / 0.18; em.setValue('blink', p < 1 ? Math.sin(p * Math.PI) : 0); if (p >= 1) this.blinkT = -1; }
-        // Lippenbewegung: weiche, zufällige Öffnung, solange gesprochen wird
+        if (this.blinkT >= 0) { this.blinkT += dt; const p = this.blinkT / 0.18; em.setValue('blink', (p < 1 ? Math.sin(p * Math.PI) : 0) * blinkScale(happy)); if (p >= 1) this.blinkT = -1; }
+        // Lippenbewegung: weiche Öffnung mit fester Obergrenze, beim Lächeln weniger weit
         this.mouthTimer -= dt;
-        if (this.mouthTimer <= 0) { this.mouthTimer = 0.07 + Math.random() * 0.08; this.mouthTarget = this.speaking ? 0.15 + Math.random() * 0.6 : 0; }
+        if (this.mouthTimer <= 0) { this.mouthTimer = 0.08 + Math.random() * 0.09; this.mouthTarget = this.speaking ? 0.2 + Math.random() * 0.55 : 0; }
         if (this.mouthOverride !== null) this.mouthTarget = this.mouthOverride;
-        this.mouth += (this.mouthTarget - this.mouth) * Math.min(1, dt * 18);
-        em.setValue('aa', this.mouth);
-        em.setValue('oh', this.speaking ? this.mouth * 0.25 : 0);
+        this.mouth += (this.mouthTarget - this.mouth) * Math.min(1, dt * MOUTH_RATE);
+        const m = mouthShape(this.mouth, happy);
+        em.setValue('aa', m.aa);
+        em.setValue('oh', this.speaking ? m.oh : 0);
       }
       const h = v.humanoid;
-      const head = h?.getNormalizedBoneNode('head'), chest = h?.getNormalizedBoneNode('chest'), spine = h?.getNormalizedBoneNode('spine');
+      const head = h?.getNormalizedBoneNode('head'), chest = h?.getNormalizedBoneNode('chest'), spine = h?.getNormalizedBoneNode('spine'), hips = h?.getNormalizedBoneNode('hips');
       const wantZ = this.listening ? 0.09 : this.mood === 'thinking' ? -0.07 : this.mood === 'cheeky' ? 0.05 : 0;
       const wantX = this.listening ? -0.04 : this.mood === 'thinking' ? -0.08 : 0;
       this.tilt.z += (wantZ - this.tilt.z) * Math.min(1, dt * 4);
@@ -148,18 +157,43 @@ export class AvatarPlayer {
       if (this.listening || this.speaking) { this.lookTargetX = 0; this.lookTargetY = 0; }
       this.lookX += (this.lookTargetX - this.lookX) * Math.min(1, dt * 3);
       this.lookY += (this.lookTargetY - this.lookY) * Math.min(1, dt * 3);
-      // kleine Nicker: beim Sprechen als Betonung, beim Zuhören als „mhm"
       if (!this.calm) {
-        if (this.speaking) { this.nextSpeakNod -= dt; if (this.nextSpeakNod <= 0) { this.gestures.trigger('nodSmall'); this.nextSpeakNod = 2.2 + Math.random() * 3; } }
+        // kleine Nicker beim Sprechen (Betonung) und Zuhören („mhm"); beim Sprechen öfter eine zur Stimmung passende Geste
+        if (this.speaking) {
+          this.nextSpeakNod -= dt;
+          if (this.nextSpeakNod <= 0) { this.gestures.trigger('nodSmall'); this.nextSpeakNod = 2.2 + Math.random() * 3; }
+          this.nextMoodGesture -= dt;
+          if (this.nextMoodGesture <= 0) { const g = pickGesture(this.mood); if (g) this.gestures.trigger(g); this.nextMoodGesture = (this.mood === 'cheeky' ? 2.5 : 4.5) + Math.random() * 3.5; }
+        }
         if (this.listening) { this.nextListenNod -= dt; if (this.nextListenNod <= 0) { this.gestures.trigger('nodSmall'); this.nextListenNod = 2.8 + Math.random() * 3; } }
+        // Gewichtsverlagerung: alle paar Sekunden ein neues, sanftes Ziel
+        this.nextShift -= dt;
+        if (this.nextShift <= 0) { this.shiftTarget = (Math.random() - 0.5) * (this.mood === 'cheeky' ? 0.08 : 0.055); this.nextShift = 5 + Math.random() * 6; }
+        this.shiftZ += (this.shiftTarget - this.shiftZ) * Math.min(1, dt * 0.9);
       }
-      const g = this.calm ? { headX: 0, headY: 0, headZ: 0, chestX: 0, spineZ: 0, shoulderL: 0, shoulderR: 0 } : this.gestures.update(dt);
-      if (head) { head.rotation.z = this.tilt.z + g.headZ; head.rotation.x = this.tilt.x + g.headX + this.lookY + (this.speaking ? Math.sin(t * 5) * 0.015 : 0); head.rotation.y = this.lookX + g.headY + Math.sin(t * 0.5) * 0.03; }
-      if (chest) chest.rotation.x = Math.sin(t * 1.6) * 0.012 + g.chestX + (this.listening ? 0.04 : 0);
-      if (spine) spine.rotation.z = Math.sin(t * 0.6) * 0.01 + g.spineZ;
+      const g = this.calm ? { headX: 0, headY: 0, headZ: 0, chestX: 0, spineZ: 0, shoulderL: 0, shoulderR: 0, hipsY: 0, hipsZ: 0 } : this.gestures.update(dt);
+      const live = this.calm ? 0 : 1;
+      const breath = Math.sin(t * 1.5);
+      // Kopf: Grundhaltung, Geste, Blick und ein ruhiges, nie ganz gleiches Treiben (Summe mehrerer Sinuswellen)
+      if (head) {
+        head.rotation.z = this.tilt.z + g.headZ + live * (Math.sin(t * 0.53 + 2) * 0.02 - this.shiftZ * 0.5);
+        head.rotation.x = this.tilt.x + g.headX + this.lookY + live * Math.sin(t * 0.71) * 0.012 + (this.speaking ? Math.sin(t * 5) * 0.012 : 0);
+        head.rotation.y = this.lookX + g.headY + live * (Math.sin(t * 0.37) * 0.025 + Math.sin(t * 0.91 + 1) * 0.012);
+      }
+      if (chest) chest.rotation.x = breath * 0.02 * live + g.chestX + (this.listening ? 0.04 : 0);
+      if (spine) { spine.rotation.z = Math.sin(t * 0.6) * 0.012 * live + g.spineZ - this.shiftZ * 0.6; spine.rotation.x = Math.sin(t * 1.5 - 0.4) * 0.008 * live; }
+      if (hips) {
+        hips.rotation.z = g.hipsZ + this.shiftZ;
+        hips.position.y = this.hipsBase + g.hipsY + (this.speaking && live ? Math.sin(t * 4.2) * 0.0018 : 0);
+      }
       const sl = h?.getNormalizedBoneNode('leftShoulder'), sr = h?.getNormalizedBoneNode('rightShoulder');
-      if (sl) sl.rotation.z = g.shoulderL;
-      if (sr) sr.rotation.z = g.shoulderR;
+      if (sl) sl.rotation.z = g.shoulderL + breath * 0.012 * live;
+      if (sr) sr.rotation.z = g.shoulderR - breath * 0.012 * live;
+      // Arme: leichtes Mitschwingen mit Atmung, beim Sprechen etwas mehr
+      const amp = (this.speaking ? 0.03 : 0.012) * live;
+      const lu = h?.getNormalizedBoneNode('leftUpperArm'), ru = h?.getNormalizedBoneNode('rightUpperArm');
+      if (lu) lu.rotation.z = -1.2 + Math.sin(t * 1.5 + 0.3) * 0.012 * live + Math.sin(t * 2.1) * amp;
+      if (ru) ru.rotation.z = 1.2 - Math.sin(t * 1.5 + 0.3) * 0.012 * live - Math.sin(t * 1.9 + 1) * amp;
       v.update(dt);
     }
     this.renderer.render(this.scene, this.camera);

@@ -13,7 +13,7 @@ export const isKnownVoice = (id: string): boolean => AI_VOICES.some((v) => v.id 
 /** Pegel (RMS 0..1) in Mundöffnung 0..1 umrechnen, mit Rauschgrenze. */
 export function mouthFromRms(rms: number): number {
   const v = (rms - 0.015) * 7;
-  return Math.min(0.85, Math.max(0, v));
+  return Math.min(0.7, Math.max(0, v));
 }
 
 /** Geschätzte Rechenzeit (s) für Text, aus gelernter Sprechdauer je Zeichen und Echtzeitfaktor. */

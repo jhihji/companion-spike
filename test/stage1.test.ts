@@ -105,7 +105,7 @@ describe('KI-Stimme (Hilfsfunktionen)', () => {
   });
   it('Mundöffnung aus Pegel: Stille 0, laut begrenzt', () => {
     expect(mouthFromRms(0)).toBe(0); expect(mouthFromRms(0.01)).toBe(0);
-    expect(mouthFromRms(0.05)).toBeGreaterThan(0); expect(mouthFromRms(1)).toBe(0.85);
+    expect(mouthFromRms(0.05)).toBeGreaterThan(0); expect(mouthFromRms(1)).toBe(0.7);
   });
 });
 
@@ -235,4 +235,39 @@ describe('Passwort-Import robuster', () => {
     expect(await decryptWithVariants(enc, ' longenough1')).toBe('{"v":1}');
     expect(await decryptWithVariants(enc, 'Longenough1')).toBeNull();
   }, 30000);
+});
+
+import { MOOD_TARGET, MOUTH_MAX, OH_MAX, blinkScale, mouthShape } from '../src/avatar/expression';
+import { computeFraming } from '../src/avatar/framing';
+describe('Mimik und Mund gedämpft', () => {
+  it('Ausdruckswerte bleiben moderat', () => {
+    for (const t of Object.values(MOOD_TARGET)) for (const v of Object.values(t)) expect(v).toBeLessThanOrEqual(0.5);
+    expect(MOOD_TARGET.happy.happy).toBeLessThanOrEqual(0.3);
+  });
+  it('Mund hat feste Obergrenzen und öffnet beim Lächeln weniger', () => {
+    expect(mouthShape(1, 0).aa).toBeLessThanOrEqual(MOUTH_MAX); expect(mouthShape(5, 0).aa).toBeLessThanOrEqual(MOUTH_MAX); expect(mouthShape(1, 0).oh).toBeLessThanOrEqual(OH_MAX);
+    expect(mouthShape(1, 0.28).aa).toBeLessThan(mouthShape(1, 0).aa);
+    expect(mouthShape(-1, 0).aa).toBe(0); expect(mouthShape(NaN, 0).aa).toBe(0);
+  });
+  it('Lidschlag wird bei Lächeln schwächer, nie negativ', () => { expect(blinkScale(0)).toBe(1); expect(blinkScale(0.3)).toBeLessThan(1); expect(blinkScale(5)).toBeGreaterThan(0); });
+});
+describe('Kamerarahmen', () => {
+  const base = { topY: 1.7, aspect: 393 / 852, fovDeg: 30, viewportH: 852, topMarginPx: 59 + 72 };
+  it('Scheitel liegt genau topMarginPx unter der Oberkante', () => {
+    const f = computeFraming(base);
+    const topOfView = f.targetY + f.visibleH / 2;
+    const pxBelow = ((topOfView - base.topY) / f.visibleH) * base.viewportH;
+    expect(pxBelow).toBeCloseTo(base.topMarginPx, 3);
+  });
+  it('mehr Notch-Abstand rückt das Modell nach unten, Kameradistanz bleibt', () => {
+    const a = computeFraming({ ...base, topMarginPx: 72 }), b = computeFraming({ ...base, topMarginPx: 131 });
+    expect(b.targetY).toBeGreaterThan(a.targetY); expect(b.distance).toBe(a.distance);
+  });
+  it('weiter weg als vorher und breit genug auf schmalen und breiten Ansichten', () => {
+    const narrow = computeFraming({ ...base, aspect: 0.3 }), wide = computeFraming({ ...base, aspect: 1.6 });
+    expect(narrow.visibleH).toBeGreaterThan(1.55 - 1e-9); expect(wide.visibleH).toBeGreaterThanOrEqual(1.55 - 1e-9);
+    expect(narrow.distance).toBeGreaterThan(wide.distance);
+    expect(computeFraming(base).visibleH).toBeGreaterThan(1.25);
+  });
+  it('Randfälle ohne Absturz', () => { const f = computeFraming({ ...base, aspect: 0, viewportH: 0, topMarginPx: -5 }); expect(Number.isFinite(f.distance) && Number.isFinite(f.targetY)).toBe(true); });
 });
