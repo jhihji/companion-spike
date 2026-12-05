@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0f1115" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <title>Voice test</title>
+  <script type="module" crossorigin src="./assets/tts-DNzsKOhl.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/preload-helper-DRvfxHwN.js">
+  <link rel="modulepreload" crossorigin href="./assets/report-DMTg8o7e.js">
+  <link rel="stylesheet" crossorigin href="./assets/report-BY8QAaJ6.css">
+<link rel="manifest" href="./manifest.webmanifest"></head>
+<body class="bg-[#0f1115] text-[#e8eaed] antialiased">
+  <main class="mx-auto max-w-xl px-5 pb-24" style="padding-top:max(1.25rem,env(safe-area-inset-top))">
+    <h1 class="text-2xl font-medium mt-4">Voice test (on-device AI voice)</h1>
+    <p class="text-sm text-[#9aa0a6] mt-1">Tests whether a natural AI voice runs fast enough on this device. Only the one-time model download uses the internet (about 90 MB). Your text never leaves the device.</p>
+
+    <section class="mt-8">
+      <h2 class="text-lg font-medium">1 · Load the voice engine</h2>
+      <div class="row">
+        <select id="dtype"><option value="q8">q8 (about 90 MB)</option><option value="q4">q4 (smaller, lower quality)</option></select>
+        <select id="device"></select>
+      </div>
+      <div class="row"><button id="load" class="btn">Load (WiFi recommended)</button></div>
+      <progress id="prog" value="0" max="100" style="width:100%;margin-top:.75rem" hidden></progress>
+      <pre id="load-out" class="out"></pre>
+    </section>
+
+    <section class="mt-8">
+      <h2 class="text-lg font-medium">2 · Speak</h2>
+      <div class="row"><select id="voice" disabled></select></div>
+      <label class="row" style="flex-direction:column;align-items:stretch;gap:.3rem"><span class="text-sm text-[#9aa0a6]">Speed <output id="speed-v">1.05</output></span><input id="speed" type="range" min="0.8" max="1.4" step="0.05" value="1.05" /></label>
+      <textarea id="text" class="out" rows="4">Oh, so you finally decided to talk to me. I was starting to count pixels. What is on your mind?</textarea>
+      <div class="row wrap">
+        <button id="say-all" class="btn" disabled>Speak at once</button>
+        <button id="say-seq" class="btn" disabled>Speak sentence by sentence</button>
+        <button id="stop" class="btn ghost" disabled>Stop</button>
+      </div>
+      <pre id="say-out" class="out"></pre>
+    </section>
+
+    <section class="mt-8">
+      <h2 class="text-lg font-medium">3 · Report</h2>
+      <div class="row"><button id="copy" class="btn">Copy report</button></div>
+      <textarea id="report" class="out" rows="8" readonly></textarea>
+    </section>
+    <p class="hint" style="margin-top:2rem"><a href="./">Back to Mika</a></p>
+  </main>
+</body>
+</html>
