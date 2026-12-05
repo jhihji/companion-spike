@@ -13,6 +13,8 @@ import { Speaker, voiceRank } from './voice/speaker';
 import { NeuralSpeaker } from './voice/neural-speaker';
 import type { VoiceOut } from './voice/types';
 import { greeting } from './core/greeting';
+import { decryptText, encryptText, isEncrypted, MIN_PASSWORD } from './core/crypto';
+import { addUsage, parseUsage, usageText } from './core/usage';
 import { AI_VOICES, DEFAULT_AI_VOICE, isKnownVoice, pickEngine } from './core/voice';
 import { isStandalone } from './platform/env';
 
@@ -103,7 +105,7 @@ async function send(text: string, viaSpeech = false) {
   try {
     if (settings.workerUrl && !navigator.onLine) { replyEl.textContent = 'You are offline. I cannot think without a connection.'; player.setMood('neutral'); return; }
     let timings: { firstSentenceAt?: number; sentAt: number } = { sentAt: tSend };
-    if (settings.workerUrl) timings = await streamChat(settings.workerUrl, buildMessages(recentHistory(mem), text, 12, settings.useMemory ? memoryBlock(mem) : '', brief), onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200);
+    if (settings.workerUrl) { const msgs = buildMessages(recentHistory(mem), text, 12, settings.useMemory ? memoryBlock(mem) : '', brief); recordUsage(msgs.reduce((a, m) => a + m.content.length, 0), 0); timings = await streamChat(settings.workerUrl, msgs, onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200); recordUsage(0, shown.length, false); }
     else await demoStream(onSentence, ac.signal);
     active.finish?.();
     if (my !== turn) return;
@@ -129,7 +131,9 @@ async function consolidate() {
   consolidating = true;
   try {
     let out = '';
-    await streamChat(settings.workerUrl, consolidationMessages(mem), (x) => { out += ' ' + x; }, undefined, fetch, () => performance.now(), 320);
+    const cm = consolidationMessages(mem); recordUsage(cm.reduce((a, m) => a + m.content.length, 0), 0);
+    await streamChat(settings.workerUrl, cm, (x) => { out += ' ' + x; }, undefined, fetch, () => performance.now(), 320);
+    recordUsage(0, out.length, false);
     const before = pendingCount(mem);
     mem = applyConsolidation(mem, out, Date.now(), () => Math.random().toString(36).slice(2, 10));
     persistMemory();
@@ -147,6 +151,12 @@ $('mic').addEventListener('click', () => {
   listener.start();
   unlockAudio(); // nach dem Start der Erkennung
 });
+
+// ---- Nutzungsanzeige (Schätzung, nur auf diesem Gerät)
+function recordUsage(inChars: number, outChars: number, count = true) {
+  try { localStorage.setItem('companion.usage', JSON.stringify(addUsage(parseUsage(localStorage.getItem('companion.usage')), new Date(), inChars, outChars, count))); } catch { /* ohne Speicher */ }
+}
+const showUsage = () => { $('s-usage').textContent = settings.workerUrl ? usageText(parseUsage((() => { try { return localStorage.getItem('companion.usage'); } catch { return null; } })()), new Date()) : ''; };
 
 // ---- Begrüßung (nur Text; Ton braucht zuerst eine Berührung)
 let greeted = false;
@@ -196,7 +206,7 @@ function diag() {
   return JSON.stringify({ standalone: isStandalone(), mode: settings.workerUrl ? 'worker' : 'demo', render: i, last: metrics.slice(-5) }, null, 1);
 }
 $('gear').addEventListener('click', () => {
-  sWorker.value = settings.workerUrl; sLang.value = settings.recLang; sPitch.value = String(settings.pitch); sRate.value = String(settings.rate); ($('s-usemem') as HTMLInputElement).checked = settings.useMemory; sEngine.value = settings.engine; sAi.value = neural.voice; sAiSpeed.value = String(settings.aiSpeed); $('s-aispeed-v').textContent = sAiSpeed.value; showAi(); $('s-memory').textContent = pendingCount(mem) ? `Memory (${pendingCount(mem)} new)` : 'Memory'; fillVoices();
+  showUsage(); sWorker.value = settings.workerUrl; sLang.value = settings.recLang; sPitch.value = String(settings.pitch); sRate.value = String(settings.rate); ($('s-usemem') as HTMLInputElement).checked = settings.useMemory; sEngine.value = settings.engine; sAi.value = neural.voice; sAiSpeed.value = String(settings.aiSpeed); $('s-aispeed-v').textContent = sAiSpeed.value; showAi(); $('s-memory').textContent = pendingCount(mem) ? `Memory (${pendingCount(mem)} new)` : 'Memory'; fillVoices();
   $('s-diag').textContent = diag(); dlg.showModal();
 });
 sWorker.addEventListener('change', () => { settings.workerUrl = sWorker.value.trim(); persist(); });
@@ -255,16 +265,28 @@ function renderMemory() {
 $('s-memory').addEventListener('click', () => { dlg.close(); renderMemory(); memDlg.showModal(); });
 $('m-sum-del').addEventListener('click', () => { mem = clearSummary(mem); persistMemory(); renderMemory(); });
 $('m-export').addEventListener('click', async () => {
-  const text = exportJson(mem);
-  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = 'mika-memory.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
+  const pass = ($('m-pass') as HTMLInputElement).value;
+  if (pass && pass.length < MIN_PASSWORD) { $('m-msg').textContent = `Use at least ${MIN_PASSWORD} characters for the password, or leave it empty.`; return; }
+  let text = exportJson(mem);
+  try { if (pass) text = await encryptText(text, pass); } catch { $('m-msg').textContent = 'Encryption is not available here.'; return; }
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = pass ? 'mika-memory-encrypted.json' : 'mika-memory.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); $('m-msg').textContent = pass ? 'Exported, encrypted.' : 'Exported (not encrypted).'; }
   catch { try { await navigator.clipboard.writeText(text); } catch { /* ignorieren */ } }
 });
 $('m-import').addEventListener('change', async (e) => {
-  const f = (e.target as HTMLInputElement).files?.[0]; if (!f) return;
-  const m = importJson(await f.text());
+  const input = e.target as HTMLInputElement;
+  const f = input.files?.[0]; if (!f) return;
+  let text = await f.text();
+  if (isEncrypted(text)) {
+    const pass = ($('m-pass') as HTMLInputElement).value;
+    if (!pass) { $('m-msg').textContent = 'This file is encrypted. Enter the password above, then choose the file again.'; input.value = ''; return; }
+    const plain = await decryptText(text, pass);
+    if (plain === null) { $('m-msg').textContent = 'Wrong password, or the file is damaged.'; input.value = ''; return; }
+    text = plain;
+  }
+  const m = importJson(text);
   $('m-msg').textContent = m ? 'Imported.' : 'That file is not a valid memory export.';
   if (m) { mem = m; persistMemory(); renderMemory(); }
-  (e.target as HTMLInputElement).value = '';
+  input.value = '';
 });
 $('m-wipe').addEventListener('click', () => { if ($('m-wipe').dataset.armed !== '1') { $('m-wipe').dataset.armed = '1'; $('m-wipe').textContent = 'Tap again to delete everything'; setTimeout(() => { $('m-wipe').dataset.armed = ''; $('m-wipe').textContent = 'Delete all memory'; }, 4000); return; } mem = emptyMemory(); persistMemory(); renderMemory(); $('m-wipe').dataset.armed = ''; $('m-wipe').textContent = 'Delete all memory'; });
 

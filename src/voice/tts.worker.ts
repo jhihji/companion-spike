@@ -6,11 +6,11 @@ let engine: KittenEngine | null = null;
 let chain: Promise<unknown> = Promise.resolve();
 
 ctx.onmessage = (e: MessageEvent) => {
-  const m = e.data as { type: string; id?: number; text?: string; voice?: string; speed?: number };
+  const m = e.data as { type: string; id?: number; text?: string; voice?: string; speed?: number; cdn?: boolean };
   if (m.type === 'init') {
     void (async () => {
       try {
-        const r = await KittenEngine.load(MODEL, (text) => ctx.postMessage({ type: 'progress', text }));
+        const r = await KittenEngine.load(MODEL, (text) => ctx.postMessage({ type: 'progress', text }), m.cdn === true);
         engine = r.engine;
         ctx.postMessage({ type: 'ready' });
       } catch (err) { ctx.postMessage({ type: 'error', message: err instanceof Error ? err.message : String(err) }); }

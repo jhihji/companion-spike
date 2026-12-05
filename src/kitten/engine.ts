@@ -15,7 +15,8 @@ const ALIASES: Record<string, string> = {
 };
 export const KITTEN_VOICES = Object.keys(ALIASES);
 const AUDIO_TRIM = 5000;
-const ORT_BASE = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/';
+/** Nur als Rückfall, falls die mitgelieferten Laufzeitdateien nicht starten. */
+const ORT_CDN = 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/';
 
 interface Config { model_file: string; voices?: string; sample_rate?: number; speed_priors?: Record<string, number>; voice_aliases?: Record<string, string> }
 
@@ -45,7 +46,7 @@ export class KittenEngine {
     this.sampleRate = config.sample_rate || 24000;
   }
 
-  static async load(repo: string, onProgress: (msg: string, frac: number) => void): Promise<{ engine: KittenEngine; threads: number; isolated: boolean }> {
+  static async load(repo: string, onProgress: (msg: string, frac: number) => void, useCdn = false): Promise<{ engine: KittenEngine; threads: number; isolated: boolean }> {
     const key = repo.replace('/', '__');
     const base = `https://huggingface.co/${repo}/resolve/main/`;
     const config = JSON.parse(new TextDecoder().decode(await fetchCached(base + 'config.json', key + '__config'))) as Config;
@@ -55,7 +56,7 @@ export class KittenEngine {
       fetchCached(base + (config.voices || 'voices.npz'), key + '__voices'),
     ]);
     onProgress('Starting engine …', 1);
-    ort.env.wasm.wasmPaths = ORT_BASE;
+    if (useCdn) ort.env.wasm.wasmPaths = ORT_CDN;
     const isolated = self.crossOriginIsolated === true;
     ort.env.wasm.numThreads = isolated ? Math.min(4, navigator.hardwareConcurrency || 2) : 1;
     const session = await ort.InferenceSession.create(new Uint8Array(model), { executionProviders: ['wasm'] });

@@ -174,3 +174,49 @@ describe('Gesten', () => {
     for (const m of Object.keys(MOOD_GESTURES) as (keyof typeof MOOD_GESTURES)[]) { const g = pickGesture(m, () => 0.99); if (MOOD_GESTURES[m].length) expect(MOOD_GESTURES[m]).toContain(g); }
   });
 });
+
+import { addUsage, dayKey, estimateTokens, neurons, parseUsage, usageText, FREE_NEURONS_PER_DAY } from '../src/core/usage';
+describe('Nutzungsanzeige', () => {
+  const d = new Date(Date.UTC(2026, 11, 5, 10, 0, 0));
+  it('Tag in UTC', () => { expect(dayKey(new Date(Date.UTC(2026, 11, 5, 23, 59)))).toBe('2026-12-05'); expect(dayKey(new Date(Date.UTC(2026, 11, 6, 0, 0)))).toBe('2026-12-06'); });
+  it('Tokens und Neuronen', () => { expect(estimateTokens(360)).toBe(100); expect(neurons({ inTok: 1_000_000, outTok: 0 })).toBe(4119); expect(neurons({ inTok: 0, outTok: 1_000_000 })).toBe(34868); });
+  it('summiert Anfragen und bleibt je Tag getrennt', () => {
+    let u = addUsage(null, d, 3600, 0); u = addUsage(u, d, 0, 360, false);
+    expect(u.replies).toBe(1); expect(u.inTok).toBe(1000); expect(u.outTok).toBe(100);
+    const next = addUsage(u, new Date(Date.UTC(2026, 11, 6, 1)), 360, 0);
+    expect(next.replies).toBe(1); expect(next.day).toBe('2026-12-06');
+  });
+  it('Text und Warnung', () => {
+    expect(usageText(null, d)).toContain('0 requests');
+    const big = { day: dayKey(d), replies: 5, inTok: 0, outTok: Math.ceil((FREE_NEURONS_PER_DAY * 0.9 * 1e6) / 34868) };
+    expect(usageText(big, d)).toContain('Close to the free daily limit');
+    expect(usageText({ day: '2000-01-01', replies: 9, inTok: 1, outTok: 1 }, d)).toContain('0 requests');
+  });
+  it('liest nur gültige Daten', () => { expect(parseUsage('kaputt')).toBeNull(); expect(parseUsage('{"day":"x","replies":-1,"inTok":0,"outTok":0}')).toBeNull(); expect(parseUsage(JSON.stringify({ day: 'x', replies: 1, inTok: 2, outTok: 3 }))?.replies).toBe(1); });
+});
+
+import { decryptText, encryptText, isEncrypted } from '../src/core/crypto';
+describe('Passwortschutz für den Export', () => {
+  const sample = JSON.stringify({ v: 1, facts: [{ text: 'Likes tea' }] });
+  it('Rundlauf mit richtigem Passwort', async () => {
+    const enc = await encryptText(sample, 'correct horse battery');
+    expect(isEncrypted(enc)).toBe(true); expect(enc).not.toContain('Likes tea');
+    expect(await decryptText(enc, 'correct horse battery')).toBe(sample);
+  }, 30000);
+  it('falsches Passwort, beschädigte und fremde Dateien ergeben null', async () => {
+    const enc = await encryptText(sample, 'correct horse battery');
+    expect(await decryptText(enc, 'wrong password!')).toBeNull();
+    const o = JSON.parse(enc); o.data = o.data.slice(0, -4) + 'AAAA';
+    expect(await decryptText(JSON.stringify(o), 'correct horse battery')).toBeNull();
+    expect(await decryptText('{"a":1}', 'x')).toBeNull(); expect(await decryptText('kaputt', 'x')).toBeNull();
+    expect(isEncrypted(sample)).toBe(false);
+  }, 30000);
+  it('zu kurzes Passwort wird abgelehnt, zwei Exporte unterscheiden sich', async () => {
+    await expect(encryptText(sample, 'short')).rejects.toThrow();
+    expect(await encryptText(sample, 'longenough1')).not.toBe(await encryptText(sample, 'longenough1'));
+  }, 30000);
+  it('Kdf-Wiederholungen außerhalb des Bereichs werden abgelehnt', async () => {
+    const o = JSON.parse(await encryptText(sample, 'longenough1')); o.iter = 10;
+    expect(await decryptText(JSON.stringify(o), 'longenough1')).toBeNull();
+  }, 30000);
+});

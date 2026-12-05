@@ -41,6 +41,7 @@ export class NeuralSpeaker implements VoiceOut {
   private setStatus(s: AiStatus, detail = '') { this.status = s; this.onStatus(s, detail); }
 
   /** Lädt das Modell (aus dem Zwischenspeicher oder einmalig aus dem Netz). */
+  private cdnTried = false;
   load(): Promise<boolean> {
     if (this.status === 'ready') return Promise.resolve(true);
     return new Promise((resolve) => {
@@ -52,12 +53,20 @@ export class NeuralSpeaker implements VoiceOut {
       } catch (e) { this.fail(String(e)); return; }
       this.worker.onerror = (ev) => this.fail(ev.message || 'Worker failed');
       this.worker.onmessage = (ev: MessageEvent) => this.handle(ev.data);
-      this.worker.postMessage({ type: 'init' });
+      this.worker.postMessage({ type: 'init', cdn: this.cdnTried });
     });
   }
 
   private fail(msg: string) {
     this.worker?.terminate(); this.worker = null;
+    // Einmal mit den Laufzeitdateien vom CDN erneut versuchen (Rückfall).
+    if (!this.cdnTried && this.loadWaiters.length) {
+      this.cdnTried = true;
+      const w = this.loadWaiters.splice(0);
+      this.status = 'off';
+      void this.load().then((ok) => w.forEach((r) => r(ok)));
+      return;
+    }
     this.setStatus('error', msg);
     this.loadWaiters.splice(0).forEach((r) => r(false));
   }
