@@ -1,0 +1,34 @@
+{
+  "name": "companion",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Eigenständiger Anime-Companion (PWA). Stufe 0: Spike für iPhone-Tests.",
+  "scripts": {
+    "dev": "vite --host",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.worker.json",
+    "test": "vitest run",
+    "build": "vite build",
+    "verify": "npm run typecheck && npm run test && npm run build && npm run test",
+    "worker:dev": "wrangler dev --config worker/wrangler.jsonc",
+    "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc",
+    "build:pages": "vite build --outDir docs --emptyOutDir",
+    "worker:bundle": "wrangler deploy --dry-run --outdir worker/bundle --config worker/wrangler.jsonc && node -e \"require('fs').copyFileSync('worker/bundle/index.js','worker/companion-worker.js')\""
+  },
+  "dependencies": {
+    "@pixiv/three-vrm": "^3.6.1",
+    "kitten-tts-js": "^0.1.2",
+    "kokoro-js": "^1.2.1",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/three": "^0.187.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.171.0"
+  }
+}

@@ -10,6 +10,10 @@ import { loadSettings, saveSettings } from './store/settings';
 import { deleteModel, loadModel, saveModel } from './store/modelStore';
 import { Listener } from './voice/listener';
 import { Speaker, voiceRank } from './voice/speaker';
+import { NeuralSpeaker } from './voice/neural-speaker';
+import type { VoiceOut } from './voice/types';
+import { greeting } from './core/greeting';
+import { AI_VOICES, DEFAULT_AI_VOICE, isKnownVoice, pickEngine } from './core/voice';
 import { isStandalone } from './platform/env';
 
 registerSW({ immediate: true });
@@ -18,6 +22,13 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const settings = loadSettings();
 const player = new AvatarPlayer($('cv') as HTMLCanvasElement);
 const speaker = new Speaker();
+const neural = new NeuralSpeaker();
+neural.voice = isKnownVoice(settings.aiVoice) ? settings.aiVoice : DEFAULT_AI_VOICE;
+neural.speed = settings.aiSpeed;
+const anySpeaking = () => speaker.speaking || neural.speaking;
+const stopSpeech = () => { speaker.cancel(); neural.cancel(); };
+const unlockAudio = () => { speaker.unlock(); neural.unlock(); };
+const currentVoice = (): VoiceOut => (pickEngine(settings.engine, neural.ready) === 'ai' ? neural : speaker);
 let mem: MemoryData = emptyMemory();
 let consolidating = false;
 let saveTimer = 0;
@@ -36,13 +47,18 @@ speaker.opts = { voiceName: settings.voiceName, pitch: settings.pitch, rate: set
 const listener = new Listener({
   onInterim: (t) => { youEl.textContent = t; },
   onFinal: (t) => { if (t) void send(t, true); },
-  onState: (on) => { document.body.classList.toggle('listening', on); player.listening = on; if (on) setChip('Listening…'); else if (!speaker.speaking && !abort) idleChip(); },
+  onState: (on) => { document.body.classList.toggle('listening', on); player.listening = on; if (on) setChip('Listening…'); else if (!anySpeaking() && !abort) idleChip(); },
   onError: (m) => { replyEl.textContent = m; metrics.push({ speechError: m }); if (metrics.length > 10) metrics.shift(); },
 });
 listener.lang = settings.recLang;
 
-speaker.onStart = () => { player.speaking = true; setChip('Speaking…'); };
-speaker.onIdle = () => { player.speaking = false; if (!abort) { idleChip(); setTimeout(() => { if (!speaker.speaking && !abort) player.setMood('neutral'); }, 1800); } };
+for (const o of [speaker, neural] as VoiceOut[]) {
+  o.onStart = () => { player.speaking = true; setChip('Speaking…'); };
+  o.onIdle = () => { player.speaking = false; player.mouthOverride = null; if (!abort) { idleChip(); setTimeout(() => { if (!anySpeaking() && !abort) player.setMood('neutral'); }, 1800); } };
+}
+// Lippenbewegung der KI-Stimme folgt der echten Lautstärke.
+const lipLoop = () => { requestAnimationFrame(lipLoop); player.mouthOverride = neural.speaking ? neural.mouthLevel() : null; };
+requestAnimationFrame(lipLoop);
 
 const DEMO = [
   '[mood:cheeky] Oh, so you finally decided to talk to me. I was starting to count pixels. What is on your mind?',
@@ -64,32 +80,38 @@ async function demoStream(onSentence: (s: string) => void, signal: AbortSignal) 
 async function send(text: string, viaSpeech = false) {
   text = text.trim();
   if (!text) return;
-  speaker.cancel(); abort?.abort();
+  stopSpeech(); abort?.abort();
+  const active = currentVoice();
   const my = ++turn;
   const ac = new AbortController(); abort = ac;
-  youEl.textContent = text; replyEl.textContent = '';
+  youEl.textContent = text; replyEl.textContent = ''; markSeen();
   player.setMood('thinking'); setChip('Thinking…');
-  speaker.begin();
+  const brief = active === neural && neural.rtf > 0.8;
+  active.begin();
   const tSend = performance.now();
   let tAudio = 0, first = true, shown = '', moodTag = '';
   speaker.onFirstAudio = () => { tAudio = performance.now(); };
+  let mRec: Record<string, number | string> | null = null;
+  neural.onFirstAudio = () => { tAudio = performance.now(); if (mRec) mRec.sendToVoiceMs = Math.round(tAudio - tSend); };
   const onSentence = (raw: string) => {
     let s = raw;
     if (first) { first = false; const p = parseMoodTag(raw); s = p.text; if (p.mood) { player.setMood(p.mood as Mood); moodTag = p.mood; } else player.setMood('neutral'); }
     shown = (shown + ' ' + s).trim();
     replyEl.textContent = shown;
-    speaker.say(s);
+    active.say(s);
   };
   try {
     if (settings.workerUrl && !navigator.onLine) { replyEl.textContent = 'You are offline. I cannot think without a connection.'; player.setMood('neutral'); return; }
     let timings: { firstSentenceAt?: number; sentAt: number } = { sentAt: tSend };
-    if (settings.workerUrl) timings = await streamChat(settings.workerUrl, buildMessages(recentHistory(mem), text, 12, settings.useMemory ? memoryBlock(mem) : ''), onSentence, ac.signal);
+    if (settings.workerUrl) timings = await streamChat(settings.workerUrl, buildMessages(recentHistory(mem), text, 12, settings.useMemory ? memoryBlock(mem) : '', brief), onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200);
     else await demoStream(onSentence, ac.signal);
+    active.finish?.();
     if (my !== turn) return;
     mem = addExchange(mem, text, (moodTag ? `[mood:${moodTag}] ` : '') + shown);
     persistMemory();
     if (settings.workerUrl && settings.useMemory) setTimeout(() => void consolidate(), 2500);
-    metrics.push({ turn: my, viaSpeech: String(viaSpeech), mode: settings.workerUrl ? 'worker' : 'demo', sendToFirstSentenceMs: Math.round((timings.firstSentenceAt ?? performance.now()) - tSend), sendToVoiceMs: tAudio ? Math.round(tAudio - tSend) : -1 });
+    mRec = { turn: my, viaSpeech: String(viaSpeech), mode: settings.workerUrl ? 'worker' : 'demo', sendToFirstSentenceMs: Math.round((timings.firstSentenceAt ?? performance.now()) - tSend), sendToVoiceMs: tAudio ? Math.round(tAudio - tSend) : -1, voice: active === neural ? 'ai' : 'system', ...(active === neural ? { aiRtf: Number(neural.rtf.toFixed(2)), aiGaps: neural.lastGaps } : {}) };
+    metrics.push(mRec);
     if (metrics.length > 10) metrics.shift();
   } catch (e) {
     if ((e as Error).name === 'AbortError') return;
@@ -97,13 +119,13 @@ async function send(text: string, viaSpeech = false) {
     replyEl.textContent = code === 'rate_limited' ? 'Slow down a little, I need a moment.' : code === 'network' ? 'I cannot reach my brain right now. Check the connection or the Worker address in settings.' : 'Something went wrong (' + code + '). Try again.';
     player.setMood('neutral');
   } finally {
-    if (my === turn) { abort = null; if (!speaker.speaking) { idleChip(); player.speaking = false; } }
+    if (my === turn) { abort = null; if (!active.speaking) { idleChip(); player.speaking = false; } }
   }
 }
 
 // ---- Gedächtnis: Zusammenfassung und Faktenvorschläge im Hintergrund
 async function consolidate() {
-  if (consolidating || !needsConsolidation(mem) || abort || speaker.speaking || !navigator.onLine) return;
+  if (consolidating || !needsConsolidation(mem) || abort || anySpeaking() || !navigator.onLine) return;
   consolidating = true;
   try {
     let out = '';
@@ -116,15 +138,27 @@ async function consolidate() {
 }
 
 // ---- Eingabe
-$('bar').addEventListener('submit', (e) => { e.preventDefault(); speaker.unlock(); const i = $('txt') as HTMLInputElement; const t = i.value; i.value = ''; void send(t); });
+$('bar').addEventListener('submit', (e) => { e.preventDefault(); unlockAudio(); const i = $('txt') as HTMLInputElement; const t = i.value; i.value = ''; void send(t); });
 $('mic').addEventListener('click', () => {
   if (listener.active) { listener.stop(); return; }
-  speaker.cancel(); abort?.abort(); abort = null; player.speaking = false; // Unterbrechen
+  stopSpeech(); abort?.abort(); abort = null; player.speaking = false; // Unterbrechen
   youEl.textContent = ''; replyEl.textContent = '';
   // Spracherkennung muss direkt in der Nutzergeste starten (iOS), nicht verzögert.
   listener.start();
-  speaker.unlock(); // einmalig, nach dem Start der Erkennung
+  unlockAudio(); // nach dem Start der Erkennung
 });
+
+// ---- Begrüßung (nur Text; Ton braucht zuerst eine Berührung)
+let greeted = false;
+function lastSeen(): number | null { try { const v = Number(localStorage.getItem('companion.lastSeen')); return v > 0 ? v : null; } catch { return null; } }
+function markSeen() { try { localStorage.setItem('companion.lastSeen', String(Date.now())); } catch { /* ohne Speicher */ } }
+function showGreeting() {
+  if (greeted || abort || anySpeaking() || replyEl.textContent) return;
+  greeted = true;
+  const g = greeting({ now: new Date(), lastSeen: lastSeen(), mem });
+  replyEl.textContent = g.text; player.setMood(g.mood); markSeen();
+  setTimeout(() => { if (!anySpeaking() && !abort) player.setMood('neutral'); }, 4000);
+}
 
 // ---- Modell
 async function applyModel(blob: Blob, persist: boolean) {
@@ -135,6 +169,7 @@ async function applyModel(blob: Blob, persist: boolean) {
     ($('setup') as HTMLElement).hidden = true;
     metrics.push({ model: info.sizeMB + ' MB', loadMs: info.loadMs });
     idleChip();
+    showGreeting();
   } catch (e) {
     ($('setup') as HTMLElement).hidden = false;
     $('setup-msg').textContent = e instanceof Error ? e.message : 'Could not load the model.';
@@ -155,13 +190,13 @@ function fillVoices() {
   sVoice.value = settings.voiceName || ([...en][0]?.name ?? '');
 }
 if (speaker.available) window.speechSynthesis.addEventListener('voiceschanged', fillVoices);
-const persist = () => { saveSettings(settings); speaker.opts = { voiceName: settings.voiceName, pitch: settings.pitch, rate: settings.rate }; listener.lang = settings.recLang; idleChip(); };
+const persist = () => { neural.speed = settings.aiSpeed; neural.voice = isKnownVoice(settings.aiVoice) ? settings.aiVoice : DEFAULT_AI_VOICE; saveSettings(settings); speaker.opts = { voiceName: settings.voiceName, pitch: settings.pitch, rate: settings.rate }; listener.lang = settings.recLang; idleChip(); };
 function diag() {
   const i = player.info;
   return JSON.stringify({ standalone: isStandalone(), mode: settings.workerUrl ? 'worker' : 'demo', render: i, last: metrics.slice(-5) }, null, 1);
 }
 $('gear').addEventListener('click', () => {
-  sWorker.value = settings.workerUrl; sLang.value = settings.recLang; sPitch.value = String(settings.pitch); sRate.value = String(settings.rate); ($('s-usemem') as HTMLInputElement).checked = settings.useMemory; $('s-memory').textContent = pendingCount(mem) ? `Memory (${pendingCount(mem)} new)` : 'Memory'; fillVoices();
+  sWorker.value = settings.workerUrl; sLang.value = settings.recLang; sPitch.value = String(settings.pitch); sRate.value = String(settings.rate); ($('s-usemem') as HTMLInputElement).checked = settings.useMemory; sEngine.value = settings.engine; sAi.value = neural.voice; sAiSpeed.value = String(settings.aiSpeed); $('s-aispeed-v').textContent = sAiSpeed.value; showAi(); $('s-memory').textContent = pendingCount(mem) ? `Memory (${pendingCount(mem)} new)` : 'Memory'; fillVoices();
   $('s-diag').textContent = diag(); dlg.showModal();
 });
 sWorker.addEventListener('change', () => { settings.workerUrl = sWorker.value.trim(); persist(); });
@@ -170,18 +205,37 @@ sVoice.addEventListener('change', () => { settings.voiceName = sVoice.value; per
 sPitch.addEventListener('input', () => { settings.pitch = Number(sPitch.value); persist(); });
 sRate.addEventListener('input', () => { settings.rate = Number(sRate.value); persist(); });
 
+function sayTest() { unlockAudio(); stopSpeech(); const v = currentVoice(); v.begin(); v.say("Hello, I'm Mika. Nice to finally meet you."); v.finish?.(); }
 const PRESETS: Record<string, [number, number]> = { calm: [1.0, 0.95], cheeky: [1.2, 1.1], bright: [1.35, 1.15] };
 document.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => b.addEventListener('click', () => {
   const [pitch, rate] = PRESETS[b.dataset.preset ?? 'calm'];
   settings.pitch = pitch; settings.rate = rate; sPitch.value = String(pitch); sRate.value = String(rate); persist();
-  speaker.unlock(); speaker.cancel(); speaker.begin(); speaker.say("Hello, I'm Mika. Nice to finally meet you.");
+  sayTest();
 }));
-$('s-test').addEventListener('click', () => { speaker.unlock(); speaker.cancel(); speaker.begin(); speaker.say("Hello, I'm Mika. Nice to finally meet you."); });
+$('s-test').addEventListener('click', () => sayTest());
 $('s-clear').addEventListener('click', () => { mem = clearMessages(mem); persistMemory(); youEl.textContent = ''; replyEl.textContent = ''; });
 $('s-model').addEventListener('click', () => { dlg.close(); ($('setup') as HTMLElement).hidden = false; });
 $('s-del').addEventListener('click', async () => { await deleteModel(); dlg.close(); ($('setup') as HTMLElement).hidden = false; });
 $('s-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(diag()); $('s-copy').textContent = 'Copied ✓'; } catch { $('s-diag').textContent = diag(); } });
 
+
+
+// ---- KI-Stimme (auf dem Gerät)
+const sEngine = $('s-engine') as HTMLSelectElement, sAi = $('s-aivoice') as HTMLSelectElement;
+sAi.replaceChildren(...AI_VOICES.map((v) => { const o = document.createElement('option'); o.value = v.id; o.textContent = v.label; return o; }));
+function showAi() {
+  const t: Record<string, string> = { off: 'Not downloaded yet.', loading: neural.status === 'loading' ? aiDetail : '', ready: 'Ready. Runs on this device.', error: 'Could not load: ' + aiDetail + ' Using the system voice.' };
+  $('s-ai-status').textContent = t[neural.status] ?? '';
+  ($('s-ai-dl') as HTMLButtonElement).disabled = neural.status === 'loading' || neural.status === 'ready';
+  ($('s-ai-dl') as HTMLButtonElement).textContent = neural.status === 'ready' ? 'Downloaded' : 'Download AI voice (about 56 MB)';
+}
+let aiDetail = '';
+neural.onStatus = (_s, d) => { aiDetail = d; showAi(); };
+sEngine.addEventListener('change', () => { settings.engine = sEngine.value === 'ai' ? 'ai' : 'system'; persist(); if (settings.engine === 'ai') void neural.load(); showAi(); });
+sAi.addEventListener('change', () => { settings.aiVoice = sAi.value; persist(); });
+const sAiSpeed = $('s-aispeed') as HTMLInputElement;
+sAiSpeed.addEventListener('input', () => { settings.aiSpeed = Number(sAiSpeed.value); $('s-aispeed-v').textContent = sAiSpeed.value; persist(); });
+$('s-ai-dl').addEventListener('click', () => { void neural.load(); });
 
 // ---- Memory-Ansicht
 const memDlg = $('memory') as HTMLDialogElement;
@@ -218,6 +272,7 @@ $('m-wipe').addEventListener('click', () => { if ($('m-wipe').dataset.armed !== 
 (async () => {
   idleChip();
   mem = await loadMemory(); updateDot();
+  if (settings.engine === 'ai') setTimeout(() => void neural.load(), 1500);
   try {
     const blob = await loadModel();
     if (blob) await applyModel(blob, false); else { ($('setup') as HTMLElement).hidden = false; setChip('No model'); }

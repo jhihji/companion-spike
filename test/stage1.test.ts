@@ -88,3 +88,89 @@ describe('voiceRank', () => {
     expect(voiceRank(v('Karen', true))).toBeGreaterThan(voiceRank(v('Online', false)));
   });
 });
+
+import { AI_VOICES, clampSpeed, isKnownVoice, mouthFromRms, pickEngine } from '../src/core/voice';
+describe('KI-Stimme (Hilfsfunktionen)', () => {
+  it('Engine nur AI, wenn bereit', () => {
+    expect(pickEngine('ai', true)).toBe('ai');
+    expect(pickEngine('ai', false)).toBe('system');
+    expect(pickEngine('system', true)).toBe('system');
+  });
+  it('Tempo begrenzt', () => {
+    expect(clampSpeed(0.2)).toBe(0.8); expect(clampSpeed(3)).toBe(1.5); expect(clampSpeed(NaN)).toBe(1); expect(clampSpeed(1.05)).toBe(1.05);
+  });
+  it('Stimmenliste enthält Kiki und Rosie', () => {
+    expect(isKnownVoice('Kiki')).toBe(true); expect(isKnownVoice('Rosie')).toBe(true); expect(isKnownVoice('xx')).toBe(false);
+    expect(new Set(AI_VOICES.map((v) => v.id)).size).toBe(AI_VOICES.length);
+  });
+  it('Mundöffnung aus Pegel: Stille 0, laut begrenzt', () => {
+    expect(mouthFromRms(0)).toBe(0); expect(mouthFromRms(0.01)).toBe(0);
+    expect(mouthFromRms(0.05)).toBeGreaterThan(0); expect(mouthFromRms(1)).toBe(0.85);
+  });
+});
+
+import { estimateGenSec, shouldStartPlayback } from '../src/core/voice';
+describe('Wiedergabestart ohne Pausen', () => {
+  const base = { finished: false, bufferedSec: 3, pendingGenSec: 0, pendingCount: 0, rtf: 1.2 };
+  it('schnelles Gerät startet sofort', () => { expect(shouldStartPlayback({ ...base, rtf: 0.4 })).toBe(true); });
+  it('nichts gepuffert: nicht starten', () => { expect(shouldStartPlayback({ ...base, bufferedSec: 0, rtf: 0.3 })).toBe(false); });
+  it('langsames Gerät wartet auf Ende der Antwort', () => { expect(shouldStartPlayback(base)).toBe(false); });
+  it('nach Ende: erst starten, wenn der Puffer die Restrechenzeit deckt', () => {
+    expect(shouldStartPlayback({ ...base, finished: true, pendingCount: 2, pendingGenSec: 8 })).toBe(false);
+    expect(shouldStartPlayback({ ...base, finished: true, pendingCount: 2, pendingGenSec: 2 })).toBe(true);
+    expect(shouldStartPlayback({ ...base, finished: true })).toBe(true);
+  });
+  it('viel Puffer startet immer', () => { expect(shouldStartPlayback({ ...base, bufferedSec: 11 })).toBe(true); });
+  it('Schätzung', () => { expect(estimateGenSec(100, 0.06, 1.5)).toBeCloseTo(9); expect(estimateGenSec(-5, 1, 1)).toBe(0); });
+});
+
+import { BRIEF_HINT, buildMessages as bm } from '../src/core/persona';
+describe('Kurzmodus für KI-Stimme', () => {
+  it('hängt Hinweis an und bleibt unter 3900 Zeichen', () => {
+    const m = bm([], 'hi', 12, 'x'.repeat(5000), true);
+    expect(m[0].content.endsWith(BRIEF_HINT)).toBe(true);
+    expect(m[0].content.length).toBeLessThanOrEqual(3900);
+    expect(bm([], 'hi')[0].content.includes(BRIEF_HINT)).toBe(false);
+  });
+});
+
+import { greeting, daypart } from '../src/core/greeting';
+import { emptyMemory } from '../src/core/memory';
+import { envelope, gesturePose, GesturePlayer, pickGesture, DURATION, MOOD_GESTURES } from '../src/avatar/gestures';
+describe('Begrüßung', () => {
+  const at = (h: number) => new Date(2026, 11, 5, h, 0, 0);
+  const mem = (facts: string[]) => ({ ...emptyMemory(), messages: [{ role: 'user' as const, content: 'x' }], facts: facts.map((t, i) => ({ id: 'f' + i, text: t, status: 'confirmed' as const, createdAt: 1 })) });
+  it('Tageszeiten', () => { expect([6, 12, 19, 23, 3].map((h) => daypart(at(h)))).toEqual(['morning', 'day', 'evening', 'night', 'night']); });
+  it('erster Start ohne Gedächtnis', () => { expect(greeting({ now: at(9), lastSeen: null, mem: emptyMemory(), rnd: () => 0 }).text).toContain('I am Mika'); });
+  it('schnelle Rückkehr', () => { const now = at(9); expect(greeting({ now, lastSeen: now.getTime() - 5 * 60_000, mem: mem([]), rnd: () => 0 }).text).toBe('Back already? That was quick.'); });
+  it('nach Tageszeit, ohne Fakten', () => { expect(greeting({ now: at(8), lastSeen: 1, mem: mem([]), rnd: () => 0 }).text).toContain('Good morning'); });
+  it('Rückfrage zu bestätigtem Fakt', () => {
+    const g = greeting({ now: at(20), lastSeen: 1, mem: mem(['Likes long hikes.']), rnd: () => 0.1 });
+    expect(g.text).toContain('I remember this: Likes long hikes. Is that still true?');
+  });
+  it('Fakt nur manchmal, nie unbestätigt', () => {
+    expect(greeting({ now: at(20), lastSeen: 1, mem: mem(['A fact']), rnd: () => 0.9 }).text).not.toContain('remember');
+    const m = { ...mem([]), facts: [{ id: 'p', text: 'Pending', status: 'pending' as const, createdAt: 1 }] };
+    expect(greeting({ now: at(20), lastSeen: 1, mem: m, rnd: () => 0.1 }).text).not.toContain('Pending');
+  });
+});
+describe('Gesten', () => {
+  it('Hüllkurve geht von 0 über 1 zurück auf 0', () => { expect(envelope(0)).toBe(0); expect(envelope(0.5)).toBe(1); expect(envelope(1)).toBe(0); expect(envelope(0.1)).toBeGreaterThan(0); });
+  it('Posen sind klein und enden bei null', () => {
+    for (const n of Object.keys(DURATION) as (keyof typeof DURATION)[]) {
+      for (const p of [0, 0.2, 0.5, 0.8, 1]) for (const v of Object.values(gesturePose(n, p))) expect(Math.abs(v)).toBeLessThan(0.25);
+      for (const v of Object.values(gesturePose(n, 1))) expect(Math.abs(v)).toBeLessThan(1e-9);
+    }
+  });
+  it('Spieler summiert, begrenzt auf drei und endet', () => {
+    const g = new GesturePlayer();
+    for (let i = 0; i < 5; i++) g.trigger('nod', 1);
+    expect(g.update(0.1).headX).not.toBe(0);
+    g.update(5); expect(g.busy).toBe(false); expect(g.update(0.1).headX).toBe(0);
+  });
+  it('Stimmung wählt passende Geste, neutral keine', () => {
+    expect(pickGesture('neutral')).toBeNull();
+    expect(pickGesture('surprised', () => 0)).toBe('surprise');
+    for (const m of Object.keys(MOOD_GESTURES) as (keyof typeof MOOD_GESTURES)[]) { const g = pickGesture(m, () => 0.99); if (MOOD_GESTURES[m].length) expect(MOOD_GESTURES[m]).toContain(g); }
+  });
+});

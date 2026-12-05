@@ -1,4 +1,5 @@
 import { cleanForSpeech } from '../core/mood';
+import type { VoiceOut } from './types';
 
 /** Bessere iOS-Stimmen tragen "Premium" oder "Enhanced" im Namen. */
 export function voiceRank(v: { name: string; localService: boolean }): number {
@@ -10,7 +11,7 @@ export function voiceRank(v: { name: string; localService: boolean }): number {
 export interface SpeakerOptions { voiceName: string; pitch: number; rate: number }
 
 /** Satz-Warteschlange für die Browser-Sprachausgabe. Läuft ohne Stimmen weiter (Zeitschätzung). */
-export class Speaker {
+export class Speaker implements VoiceOut {
   private queue: string[] = [];
   private busy = false;
   private gen = 0;
