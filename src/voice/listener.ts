@@ -1,4 +1,4 @@
-import { recognitionErrorMessage, shouldRetryRecognition } from '../core/retry';
+import { recognitionErrorMessage, shouldRetryEmptyEnd, shouldRetryRecognition } from '../core/retry';
 
 export interface ListenerEvents {
   onInterim: (text: string) => void;
@@ -25,6 +25,7 @@ export class Listener {
     this.rec = rec;
     rec.lang = this.lang; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
     let gotFinal = false, gotAny = false, errored = false;
+    const startedAt = Date.now();
     rec.onstart = () => this.ev.onState(true);
     rec.onresult = (e) => {
       gotAny = true;
@@ -43,6 +44,8 @@ export class Listener {
     rec.onend = () => {
       if (this.rec === rec) this.rec = null;
       if (errored) return;
+      // Beim ersten Start (Berechtigungsfenster, Audio-Umschaltung) endet die Erkennung oft sofort ohne Ergebnis: einmal automatisch neu starten.
+      if (shouldRetryEmptyEnd(gotAny, attempt, this.userStopped, Date.now() - startedAt)) { setTimeout(() => this.start(attempt + 1), 300); return; }
       this.ev.onState(false);
       if (!gotFinal && gotAny && !this.userStopped) { /* Zwischenstand ohne Ende: nichts senden */ }
     };

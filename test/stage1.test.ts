@@ -127,7 +127,7 @@ describe('Wiedergabestart ohne Pausen', () => {
 import { BRIEF_HINT, buildMessages as bm } from '../src/core/persona';
 describe('Kurzmodus für KI-Stimme', () => {
   it('hängt Hinweis an und bleibt unter 3900 Zeichen', () => {
-    const m = bm([], 'hi', 12, 'x'.repeat(5000), true);
+    const m = buildMessages([], 'hi', 12, 'x'.repeat(5000), true);
     expect(m[0].content.endsWith(BRIEF_HINT)).toBe(true);
     expect(m[0].content.length).toBeLessThanOrEqual(3900);
     expect(bm([], 'hi')[0].content.includes(BRIEF_HINT)).toBe(false);
@@ -158,7 +158,7 @@ describe('Gesten', () => {
   it('Hüllkurve geht von 0 über 1 zurück auf 0', () => { expect(envelope(0)).toBe(0); expect(envelope(0.5)).toBe(1); expect(envelope(1)).toBe(0); expect(envelope(0.1)).toBeGreaterThan(0); });
   it('Posen sind klein und enden bei null', () => {
     for (const n of Object.keys(DURATION) as (keyof typeof DURATION)[]) {
-      for (const p of [0, 0.2, 0.5, 0.8, 1]) for (const v of Object.values(gesturePose(n, p))) expect(Math.abs(v)).toBeLessThan(0.25);
+      for (const p of [0, 0.2, 0.5, 0.8, 1]) for (const [k, v] of Object.entries(gesturePose(n, p))) expect(Math.abs(v as number)).toBeLessThan(/^(arm|fore|wrist|swing)/.test(k) ? 1.8 : 0.25);
       for (const v of Object.values(gesturePose(n, 1))) expect(Math.abs(v)).toBeLessThan(1e-9);
     }
   });
@@ -270,4 +270,111 @@ describe('Kamerarahmen', () => {
     expect(computeFraming(base).visibleH).toBeGreaterThan(1.25);
   });
   it('Randfälle ohne Absturz', () => { const f = computeFraming({ ...base, aspect: 0, viewportH: 0, topMarginPx: -5 }); expect(Number.isFinite(f.distance) && Number.isFinite(f.targetY)).toBe(true); });
+});
+
+import { shouldRetryEmptyEnd } from '../src/core/retry';
+describe('Spracherkennung: leeres Ende', () => {
+  it('einmal erneut bei frühem Ende ohne Ergebnis', () => {
+    expect(shouldRetryEmptyEnd(false, 0, false, 900)).toBe(true);
+    expect(shouldRetryEmptyEnd(false, 1, false, 900)).toBe(false);
+    expect(shouldRetryEmptyEnd(true, 0, false, 900)).toBe(false);
+    expect(shouldRetryEmptyEnd(false, 0, true, 900)).toBe(false);
+    expect(shouldRetryEmptyEnd(false, 0, false, 9000)).toBe(false);
+  });
+});
+
+import { occasionsFor, easterSunday, normalizeMonthDay, parseCustomDates, resolveHat, resolveScene, islamicDate } from '../src/core/occasions';
+import { workEndDue, parseTimeOfDay, workEndKey } from '../src/core/reminders';
+import { isModelUnavailable } from '../src/core/modelerror';
+import { contextLine } from '../src/core/persona';
+import { roleOf, tintColor } from '../src/avatar/look';
+import { MOODS } from '../src/core/mood';
+import type { GestureName } from '../src/avatar/gestures';
+
+describe('Anlässe', () => {
+  const d = (y: number, m: number, day: number, h = 12) => new Date(y, m - 1, day, h);
+  it('feste Feiertage und Geburtstag', () => {
+    expect(occasionsFor(d(2026, 12, 24)).map((o) => o.id)).toContain('xmas-eve');
+    expect(occasionsFor(d(2026, 12, 25))[0].hat).toBe('santa');
+    expect(occasionsFor(d(2027, 3, 7), { birthday: '03-07' })[0].id).toBe('birthday');
+    expect(occasionsFor(d(2027, 3, 8), { birthday: '03-07' })).toEqual([]);
+  });
+  it('Ostern korrekt', () => { expect(easterSunday(2027).getMonth()).toBe(2); expect(easterSunday(2027).getDate()).toBe(28); expect(easterSunday(2026).getDate()).toBe(5); });
+  it('eigene Daten parsen', () => {
+    expect(parseCustomDates('6-12 Anniversary\nquatsch\n13-01 X\n02.29 Leap')).toEqual([{ md: '06-12', name: 'Anniversary' }, { md: '02-29', name: 'Leap' }]);
+    expect(normalizeMonthDay('3.7')).toBe('03-07'); expect(normalizeMonthDay('13-1')).toBeNull(); expect(normalizeMonthDay('')).toBeNull();
+    expect(occasionsFor(d(2027, 6, 12), { custom: '06-12 Anniversary' })[0].name).toBe('Anniversary');
+  });
+  it('Meilenstein nach Tagen', () => {
+    const first = d(2026, 12, 5).getTime();
+    expect(occasionsFor(d(2027, 1, 4), { firstSeen: first }).some((o) => o.id === 'days-30')).toBe(true);
+    expect(occasionsFor(d(2026, 12, 20), { firstSeen: first }).some((o) => o.id.startsWith('days-'))).toBe(false);
+  });
+  it('Islamischer Kalender liefert Zahlen oder null, nie einen Fehler', () => { const r = islamicDate(d(2027, 3, 10)); expect(r === null || (r.month >= 1 && r.month <= 12)).toBe(true); });
+  it('Szene und Mütze: Auto folgt Anlass, Jahreszeit, Tageszeit; manuell gewinnt', () => {
+    const xm = occasionsFor(d(2026, 12, 24));
+    expect(resolveHat('auto', xm)).toBe('santa'); expect(resolveHat('party', xm)).toBe('party'); expect(resolveHat('auto', [])).toBe('none');
+    expect(resolveScene('auto', d(2026, 12, 24), xm)).toBe('winter'); expect(resolveScene('auto', d(2026, 12, 10), [])).toBe('winter');
+    expect(resolveScene('auto', d(2026, 6, 10, 13), [])).toBe('day'); expect(resolveScene('auto', d(2026, 6, 10, 18), [])).toBe('sunset'); expect(resolveScene('auto', d(2026, 6, 10, 23), [])).toBe('night');
+    expect(resolveScene('cozy', d(2026, 12, 24), xm)).toBe('cozy');
+  });
+});
+describe('Feierabend-Erinnerung', () => {
+  const at = (day: number, h: number, m = 0) => new Date(2026, 11, day, h, m); // 7. Dez 2026 = Montag
+  it('Zeit parsen', () => { expect(parseTimeOfDay('17:30')).toBe(1050); expect(parseTimeOfDay('')).toBeNull(); expect(parseTimeOfDay('25:00')).toBeNull(); expect(parseTimeOfDay('7:5')).toBeNull(); });
+  it('fällig ab Uhrzeit, einmal pro Tag, nur Mo bis Fr, nur im Zeitfenster', () => {
+    expect(workEndDue({ now: at(7, 17, 29), workEnd: '17:30', lastDay: '' })).toBe(false);
+    expect(workEndDue({ now: at(7, 17, 30), workEnd: '17:30', lastDay: '' })).toBe(true);
+    expect(workEndDue({ now: at(7, 17, 31), workEnd: '17:30', lastDay: workEndKey(at(7, 12)) })).toBe(false);
+    expect(workEndDue({ now: at(7, 21, 0), workEnd: '17:30', lastDay: '' })).toBe(false);
+    expect(workEndDue({ now: at(12, 17, 45), workEnd: '17:30', lastDay: '' })).toBe(false); // Samstag
+    expect(workEndDue({ now: at(7, 17, 45), workEnd: '', lastDay: '' })).toBe(false);
+  });
+});
+describe('Modellfehler, Persona-Kontext, Look', () => {
+  it('erkennt abgeschaltete Modelle, nicht gewöhnliche Fehler', () => {
+    expect(isModelUnavailable('5007: No such model @cf/x')).toBe(true); expect(isModelUnavailable('upstream_404')).toBe(true); expect(isModelUnavailable('Model llama is deprecated')).toBe(true);
+    expect(isModelUnavailable('boom Hi')).toBe(false); expect(isModelUnavailable('upstream_500')).toBe(false);
+  });
+  it('Kontext und Länge', () => {
+    expect(contextLine('evening', 'Friday', ['Today is Christmas Eve.'])).toContain('Christmas Eve');
+    expect(contextLine('day', 'Monday')).not.toContain('mention');
+    const m = buildMessages([], 'hi', 12, 'x'.repeat(5000), false, contextLine('day', 'Monday'));
+    expect(m[0].content.length).toBeLessThanOrEqual(3900); expect(m[0].content).toContain('Context:');
+    expect(PERSONA).toContain('[mood:laughing]');
+  });
+  it('Material-Rollen und Farben', () => {
+    expect(roleOf('Tops_01_CLOTH')).toBe('tops'); expect(roleOf('Bottoms_01_CLOTH')).toBe('bottoms'); expect(roleOf('Shoes_01_CLOTH')).toBeNull(); expect(roleOf('Hair_00_HAIR')).toBeNull(); expect(roleOf('Body_00_SKIN')).toBeNull();
+    expect(tintColor('original')).toBeNull(); expect(tintColor('rose')).not.toBeNull(); expect(tintColor('gibtsnicht')).toBeNull();
+  });
+  it('jede Stimmung hat Gesten-Eintrag und Ausdruck; neue Gesten bleiben in Grenzen', () => {
+    for (const m of MOODS) expect(MOOD_GESTURES[m]).toBeDefined();
+    expect(MOODS).toContain('laughing');
+    const names = Object.keys(DURATION) as GestureName[];
+    for (const n of names) for (let i = 0; i <= 20; i++) {
+      const pose = gesturePose(n, i / 20, 1);
+      for (const [k, v] of Object.entries(pose)) { const lim = k.startsWith('arm') ? 1.2 : k.startsWith('fore') ? 1.5 : k.startsWith('wrist') ? 1.7 : k.startsWith('hips') ? 0.06 : 0.25; expect(Math.abs(v as number)).toBeLessThanOrEqual(lim); expect(Number.isFinite(v as number)).toBe(true); }
+    }
+    expect(gesturePose('wave', 0).armR ?? 0).toBe(0); expect(gesturePose('wave', 1).armR ?? 0).toBeCloseTo(0, 5);
+    expect(gesturePose('wave', 0.5).armR).toBeGreaterThan(1);
+  });
+});
+
+import { pickSpeakGesture } from '../src/avatar/gestures';
+describe('Sprechgesten', () => {
+  it('lachend lacht, sonst Hand- oder Stimmungsgesten', () => {
+    expect(pickSpeakGesture('laughing')).toBe('laugh');
+    expect(pickSpeakGesture('neutral', () => 0.1)).toBe('explainR');
+    expect(pickSpeakGesture('neutral', () => 0.9)).toBeNull();
+    expect(pickSpeakGesture('thinking', () => 0.4)).toBe('explainL');
+  });
+});
+
+describe('Gesten verdoppeln sich nicht', () => {
+  it('gleiche Geste zweimal ausgelöst bleibt bei einfacher Stärke', () => {
+    const a = new GesturePlayer(), b = new GesturePlayer();
+    a.trigger('wave', 1); b.trigger('wave', 1); b.trigger('wave', 1);
+    a.update(0.9); b.update(0.9);
+    expect(b.update(0.1).armR).toBeCloseTo(a.update(0.1).armR, 6);
+  });
 });

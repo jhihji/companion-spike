@@ -28,7 +28,7 @@ dialog{background:#171a20;color:var(--fg);border:none;border-radius:1.25rem;padd
 dialog::backdrop{background:rgba(0,0,0,.55)}
 dialog h2{margin:0 0 .5rem;font-weight:500;font-size:1.2rem}
 dialog label{display:flex;flex-direction:column;gap:.3rem;margin:.7rem 0;font-size:.85rem;color:var(--mut)}
-dialog input,dialog select{background:#222730;color:var(--fg);border-radius:.7rem;padding:.7rem .8rem;font-size:16px;min-height:44px}
+dialog input,dialog select,dialog textarea{background:#222730;color:var(--fg);border-radius:.7rem;padding:.7rem .8rem;font-size:16px;min-height:44px}
 dialog input[type=range]{padding:0;min-height:32px}
 dialog .row{display:flex;gap:.6rem;flex-wrap:wrap;margin:.7rem 0}
 dialog button{background:#222730;color:var(--fg);border-radius:999px;padding:.65rem 1.1rem;min-height:44px;font-size:.9rem}
@@ -54,3 +54,17 @@ dialog .row{align-items:center}
   body{background:radial-gradient(120% 120% at 50% 0%,#1b2030 0%,#0b0d11 70%)}
   #app{inset:0 auto 0 50%;width:min(520px,100vw);transform:translateX(-50%);box-shadow:0 0 80px rgba(0,0,0,.5)}
 }
+
+/* Szenen: ruhige Verläufe hinter Mika */
+#stage{transition:background .8s}
+#stage[data-scene=day]{background:radial-gradient(120% 90% at 50% 30%,#2b3a52 0%,#10141b 72%)}
+#stage[data-scene=sunset]{background:radial-gradient(120% 90% at 50% 30%,#4a3550 0%,#16121a 72%)}
+#stage[data-scene=night]{background:radial-gradient(120% 90% at 50% 30%,#1a2033 0%,#07080c 72%)}
+#stage[data-scene=cozy]{background:radial-gradient(120% 90% at 50% 30%,#4b3a2c 0%,#14100c 72%)}
+#stage[data-scene=winter]{background:radial-gradient(120% 90% at 50% 30%,#2c4560 0%,#0c1119 72%)}
+#stage[data-scene=party]{background:radial-gradient(120% 90% at 50% 30%,#4a2f5e 0%,#120c18 72%)}
+#fx{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#fx i{position:absolute;top:-10px;border-radius:50%;background:rgba(255,255,255,.8);animation:fall linear infinite}
+@keyframes fall{to{transform:translate3d(var(--dx,20px),105vh,0)}}
+@media (prefers-reduced-motion:reduce){#fx{display:none}}
+dialog h3{font-size:.95rem;font-weight:500;margin:1rem 0 .2rem;color:var(--mut)}

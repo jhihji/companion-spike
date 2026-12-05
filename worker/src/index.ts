@@ -2,6 +2,7 @@ import { corsHeaders, isOriginAllowed, parseAllowedOrigins } from '../../src/cor
 import { parseChatRequest } from '../../src/core/payload';
 import { WindowLimiter } from '../../src/core/ratelimit';
 import { splitSentences } from '../../src/core/sentences';
+import { isModelUnavailable } from '../../src/core/modelerror';
 import { createAdapter, type Env } from './adapters';
 
 // Zustandsloser Proxy: kein Speichern, kein console.log von Nutzertext.
@@ -26,8 +27,8 @@ export default {
     let deltas: AsyncIterable<string>;
     try {
       deltas = await createAdapter(env).stream(parsed.value.messages, parsed.value.maxTokens ?? 300);
-    } catch {
-      return new Response('upstream_error', { status: 502, headers: cors });
+    } catch (e) {
+      return new Response(isModelUnavailable(String((e as Error)?.message ?? e)) ? 'model_unavailable' : 'upstream_error', { status: 502, headers: cors });
     }
 
     // Sätze einzeln als SSE-Events ausliefern (Sprachausgabe startet nach Satz 1).

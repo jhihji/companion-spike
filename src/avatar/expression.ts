@@ -6,7 +6,7 @@ export type Expr = (typeof EXPR)[number];
 /** Zielwerte je Stimmung. Bewusst niedrig: "happy" kneift bei VRoid-Modellen die Augen stark zu. */
 export const MOOD_TARGET: Record<Mood, Partial<Record<Expr, number>>> = {
   neutral: {}, thinking: {}, happy: { happy: 0.28 }, warm: { relaxed: 0.45, happy: 0.06 },
-  surprised: { surprised: 0.45 }, cheeky: { happy: 0.2, relaxed: 0.12 },
+  surprised: { surprised: 0.45 }, cheeky: { happy: 0.2, relaxed: 0.12 }, laughing: { happy: 0.32, relaxed: 0.1 },
 };
 
 /** Obergrenzen für den Mund (Vokal "aa" und Rundung "oh"), unabhängig von Lautstärke und Zufall. */

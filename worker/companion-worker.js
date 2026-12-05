@@ -141,6 +141,12 @@ function extractDelta(line) {
 }
 __name(extractDelta, "extractDelta");
 
+// src/modelerror.ts
+function isModelUnavailable(message) {
+  return /no such model|model.*(not found|deprecat|retired|discontinued|unavailable)|deprecat.*model|unknown model|\b5007\b|upstream_(404|410)\b/i.test(message);
+}
+__name(isModelUnavailable, "isModelUnavailable");
+
 // src/adapters.ts
 var DEFAULT_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast";
 function createAdapter(env) {
@@ -187,8 +193,8 @@ var index_default = {
     let deltas;
     try {
       deltas = await createAdapter(env).stream(parsed.value.messages, parsed.value.maxTokens ?? 300);
-    } catch {
-      return new Response("upstream_error", { status: 502, headers: cors });
+    } catch (e) {
+      return new Response(isModelUnavailable(String(e?.message ?? e)) ? "model_unavailable" : "upstream_error", { status: 502, headers: cors });
     }
     const enc = new TextEncoder();
     const stream = new ReadableStream({

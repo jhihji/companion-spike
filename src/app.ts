@@ -1,18 +1,22 @@
 import './app.css';
 import { registerSW } from 'virtual:pwa-register';
 import { AvatarPlayer } from './avatar/player';
-import { buildMessages } from './core/persona';
+import { buildMessages, contextLine } from './core/persona';
+import { occasionsFor, resolveHat, resolveScene, normalizeMonthDay, dayKey, type Hat, type Scene } from './core/occasions';
+import { workEndDue, workEndLine, workEndKey } from './core/reminders';
+import { TINTS } from './avatar/look';
 import { addExchange, applyConsolidation, clearMessages, clearSummary, confirmFact, consolidationMessages, emptyMemory, exportJson, importJson, memoryBlock, needsConsolidation, pendingCount, recentHistory, removeFact, type MemoryData } from './core/memory';
 import { loadMemory, saveMemory } from './store/memoryStore';
 import { parseMoodTag, type Mood } from './core/mood';
 import { ChatError, streamChat } from './net/client';
 import { loadSettings, saveSettings } from './store/settings';
 import { deleteModel, loadModel, saveModel } from './store/modelStore';
+import type { GestureName } from './avatar/gestures';
 import { Listener } from './voice/listener';
 import { Speaker, voiceRank } from './voice/speaker';
 import { NeuralSpeaker } from './voice/neural-speaker';
 import type { VoiceOut } from './voice/types';
-import { greeting } from './core/greeting';
+import { daypart, greeting } from './core/greeting';
 import { decryptText, decryptWithVariants, encryptText, inspectEncrypted, isEncrypted, MIN_PASSWORD } from './core/crypto';
 import { addUsage, parseUsage, usageText } from './core/usage';
 import { AI_VOICES, DEFAULT_AI_VOICE, isKnownVoice, pickEngine } from './core/voice';
@@ -23,6 +27,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 
 const settings = loadSettings();
 const player = new AvatarPlayer($('cv') as HTMLCanvasElement);
+if (location.search.includes('debug')) (window as unknown as { __mika?: unknown }).__mika = { player };
 const speaker = new Speaker();
 const neural = new NeuralSpeaker();
 neural.voice = isKnownVoice(settings.aiVoice) ? settings.aiVoice : DEFAULT_AI_VOICE;
@@ -105,7 +110,7 @@ async function send(text: string, viaSpeech = false) {
   try {
     if (settings.workerUrl && !navigator.onLine) { replyEl.textContent = 'You are offline. I cannot think without a connection.'; player.setMood('neutral'); return; }
     let timings: { firstSentenceAt?: number; sentAt: number } = { sentAt: tSend };
-    if (settings.workerUrl) { const msgs = buildMessages(recentHistory(mem), text, 12, settings.useMemory ? memoryBlock(mem) : '', brief); recordUsage(msgs.reduce((a, m) => a + m.content.length, 0), 0); timings = await streamChat(settings.workerUrl, msgs, onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200); recordUsage(0, shown.length, false); }
+    if (settings.workerUrl) { const msgs = buildMessages(recentHistory(mem), text, 12, settings.useMemory ? memoryBlock(mem) : '', brief, chatContext()); recordUsage(msgs.reduce((a, m) => a + m.content.length, 0), 0); timings = await streamChat(settings.workerUrl, msgs, onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200); recordUsage(0, shown.length, false); }
     else await demoStream(onSentence, ac.signal);
     active.finish?.();
     if (my !== turn) return;
@@ -118,7 +123,7 @@ async function send(text: string, viaSpeech = false) {
   } catch (e) {
     if ((e as Error).name === 'AbortError') return;
     const code = e instanceof ChatError ? e.code : 'error';
-    replyEl.textContent = code === 'rate_limited' ? 'Slow down a little, I need a moment.' : code === 'network' ? 'I cannot reach my brain right now. Check the connection or the Worker address in settings.' : 'Something went wrong (' + code + '). Try again.';
+    replyEl.textContent = code === 'model_unavailable' ? 'My language model was retired by the provider. The owner needs to set a new LLM_MODEL in the Worker (see README, section Model change).' : code === 'rate_limited' ? 'Slow down a little, I need a moment.' : code === 'network' ? 'I cannot reach my brain right now. Check the connection or the Worker address in settings.' : 'Something went wrong (' + code + '). Try again.';
     player.setMood('neutral');
   } finally {
     if (my === turn) { abort = null; if (!active.speaking) { idleChip(); player.speaking = false; } }
@@ -142,7 +147,7 @@ async function consolidate() {
 }
 
 // ---- Eingabe
-$('bar').addEventListener('submit', (e) => { e.preventDefault(); unlockAudio(); const i = $('txt') as HTMLInputElement; const t = i.value; i.value = ''; void send(t); });
+$('bar').addEventListener('submit', (e) => { e.preventDefault(); greetingPending = ''; unlockAudio(); const i = $('txt') as HTMLInputElement; const t = i.value; i.value = ''; void send(t); });
 $('mic').addEventListener('click', () => {
   if (listener.active) { listener.stop(); return; }
   stopSpeech(); abort?.abort(); abort = null; player.speaking = false; // Unterbrechen
@@ -162,15 +167,76 @@ $('m-pass-show').addEventListener('change', () => { ($('m-pass') as HTMLInputEle
 
 // ---- Begrüßung (nur Text; Ton braucht zuerst eine Berührung)
 let greeted = false;
-function lastSeen(): number | null { try { const v = Number(localStorage.getItem('companion.lastSeen')); return v > 0 ? v : null; } catch { return null; } }
-function markSeen() { try { localStorage.setItem('companion.lastSeen', String(Date.now())); } catch { /* ohne Speicher */ } }
+let greetingPending = '', greetingAt = 0, userTapped = false;
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const ls = (k: string): string => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ohne Speicher */ } };
+function firstSeen(): number | null { let v = Number(ls('companion.firstSeen')); if (!(v > 0)) { v = Date.now(); lsSet('companion.firstSeen', String(v)); } return v; }
+const todaysOccasions = (d = new Date()) => occasionsFor(d, { birthday: settings.birthday, custom: settings.customDates, firstSeen: firstSeen() });
+function chatContext() { const d = new Date(); return contextLine(daypart(d), WEEKDAYS[d.getDay()], todaysOccasions(d).map((o) => o.hint)); }
+const occasionSeen = (id: string, d: Date) => ls('companion.occasionSeen') === `${dayKey(d)}|` + id || ls('companion.occasionSeen').split(',').includes(`${dayKey(d)}|${id}`);
+function markOccasion(id: string, d: Date) { const keep = ls('companion.occasionSeen').split(',').filter((x) => x.startsWith(dayKey(d) + '|')); lsSet('companion.occasionSeen', [...keep, `${dayKey(d)}|${id}`].join(',')); }
+
+// ---- Look: Szene, Schnee, Kopfbedeckung, Kleidungsfarben
+function setSnow(on: boolean) {
+  const fx = $('fx');
+  if (!on) { fx.replaceChildren(); return; }
+  if (fx.childElementCount || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (let i = 0; i < 26; i++) { const f = document.createElement('i'); const sz = 2 + Math.random() * 3; f.style.cssText = `left:${Math.random() * 100}%;width:${sz}px;height:${sz}px;opacity:${0.4 + Math.random() * 0.5};animation-duration:${9 + Math.random() * 9}s;animation-delay:${-Math.random() * 14}s;--dx:${(Math.random() - 0.5) * 80}px`; fx.append(f); }
+}
+function applyLookNow() {
+  const now = new Date(), occ = todaysOccasions(now);
+  player.applyLook({ tops: settings.topsTint, bottoms: settings.bottomsTint, hat: resolveHat(settings.hat as Hat, occ) });
+  const scene = resolveScene(settings.scene as Scene, now, occ);
+  ($('stage') as HTMLElement).dataset.scene = scene; setSnow(scene === 'winter');
+}
+
+// Sprechen: Begrüßung, Anlass oder Erinnerung. iOS erlaubt Ton erst nach einer Berührung.
+function speakGreeting() {
+  const text = greetingPending;
+  if (!text) return;
+  if (Date.now() - greetingAt > 120_000) { greetingPending = ''; return; }
+  if (!userTapped || abort || anySpeaking() || listener.active) return;
+  const v = currentVoice();
+  if (v === speaker && settings.engine === 'ai') return; // KI-Stimme lädt noch: wartet, statt mit fremder Stimme zu sprechen
+  greetingPending = '';
+  v.begin(); v.say(text); v.finish?.();
+}
+document.addEventListener('click', (e) => {
+  const t = e.target as Element | null;
+  if (t?.closest('#mic')) { greetingPending = ''; return; } // wer spricht, braucht keine Begrüßung
+  if (t?.closest('dialog, #setup')) return;
+  userTapped = true;
+  if (greetingPending) { unlockAudio(); speakGreeting(); }
+}, true);
+
+function deliver(g: { mood: Mood; text: string }, gesture: GestureName | null = 'wave') {
+  replyEl.textContent = g.text; player.setMood(g.mood); markSeen();
+  if (gesture) player.gesture(gesture);
+  greetingPending = g.text; greetingAt = Date.now(); speakGreeting();
+  setTimeout(() => { if (!anySpeaking() && !abort) player.setMood('neutral'); }, 4000);
+}
+function reminderDue(now = new Date()) { return workEndDue({ now, workEnd: settings.workEnd, lastDay: ls('companion.workEndDay') }); }
+function checkReminder() {
+  if (!greeted || abort || anySpeaking() || listener.active || document.hidden || !reminderDue()) return;
+  lsSet('companion.workEndDay', workEndKey(new Date()));
+  deliver(workEndLine(), 'tease');
+}
+setInterval(checkReminder, 30_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { applyLookNow(); checkReminder(); } });
+
 function showGreeting() {
   if (greeted || abort || anySpeaking() || replyEl.textContent) return;
   greeted = true;
-  const g = greeting({ now: new Date(), lastSeen: lastSeen(), mem });
-  replyEl.textContent = g.text; player.setMood(g.mood); markSeen();
-  setTimeout(() => { if (!anySpeaking() && !abort) player.setMood('neutral'); }, 4000);
+  const now = new Date();
+  const occ = todaysOccasions(now).find((o) => !occasionSeen(o.id, now));
+  if (occ) { markOccasion(occ.id, now); deliver({ mood: occ.mood, text: occ.text }, occ.mood === 'happy' ? 'bounce' : 'wave'); return; }
+  if (reminderDue(now)) { lsSet('companion.workEndDay', workEndKey(now)); deliver(workEndLine(), 'tease'); return; }
+  const g = greeting({ now, lastSeen: lastSeen(), mem });
+  deliver(g, g.text.startsWith('Back already') || g.text.startsWith('Oh, you came back') ? null : 'wave');
 }
+function lastSeen(): number | null { const v = Number(ls('companion.lastSeen')); return v > 0 ? v : null; }
+function markSeen() { lsSet('companion.lastSeen', String(Date.now())); }
 
 // ---- Modell
 async function applyModel(blob: Blob, persist: boolean) {
@@ -180,7 +246,7 @@ async function applyModel(blob: Blob, persist: boolean) {
     if (persist) await saveModel(blob);
     ($('setup') as HTMLElement).hidden = true;
     metrics.push({ model: info.sizeMB + ' MB', loadMs: info.loadMs });
-    idleChip();
+    idleChip(); applyLookNow();
     showGreeting();
   } catch (e) {
     ($('setup') as HTMLElement).hidden = false;
@@ -208,7 +274,7 @@ function diag() {
   return JSON.stringify({ standalone: isStandalone(), mode: settings.workerUrl ? 'worker' : 'demo', render: i, last: metrics.slice(-5) }, null, 1);
 }
 $('gear').addEventListener('click', () => {
-  showUsage(); sWorker.value = settings.workerUrl; sLang.value = settings.recLang; sPitch.value = String(settings.pitch); sRate.value = String(settings.rate); ($('s-usemem') as HTMLInputElement).checked = settings.useMemory; sEngine.value = settings.engine; sAi.value = neural.voice; sAiSpeed.value = String(settings.aiSpeed); $('s-aispeed-v').textContent = sAiSpeed.value; showAi(); $('s-memory').textContent = pendingCount(mem) ? `Memory (${pendingCount(mem)} new)` : 'Memory'; fillVoices();
+  showUsage(); sWorker.value = settings.workerUrl; sLang.value = settings.recLang; sPitch.value = String(settings.pitch); sRate.value = String(settings.rate); ($('s-usemem') as HTMLInputElement).checked = settings.useMemory; sEngine.value = settings.engine; sAi.value = neural.voice; sAiSpeed.value = String(settings.aiSpeed); $('s-aispeed-v').textContent = sAiSpeed.value; showAi(); $('s-memory').textContent = pendingCount(mem) ? `Memory (${pendingCount(mem)} new)` : 'Memory'; fillVoices(); syncMoments();
   $('s-diag').textContent = diag(); dlg.showModal();
 });
 sWorker.addEventListener('change', () => { settings.workerUrl = sWorker.value.trim(); persist(); });
@@ -216,6 +282,19 @@ sLang.addEventListener('change', () => { settings.recLang = sLang.value; persist
 sVoice.addEventListener('change', () => { settings.voiceName = sVoice.value; persist(); });
 sPitch.addEventListener('input', () => { settings.pitch = Number(sPitch.value); persist(); });
 sRate.addEventListener('input', () => { settings.rate = Number(sRate.value); persist(); });
+
+// Look und Momente
+const sScene = $('s-scene') as HTMLSelectElement, sHat = $('s-hat') as HTMLSelectElement, sTops = $('s-tops') as HTMLSelectElement, sBottoms = $('s-bottoms') as HTMLSelectElement;
+const sWorkEnd = $('s-workend') as HTMLInputElement, sBirthday = $('s-birthday') as HTMLInputElement, sCustom = $('s-custom') as HTMLTextAreaElement;
+for (const sel of [sTops, sBottoms]) sel.replaceChildren(...TINTS.map((t) => { const o = document.createElement('option'); o.value = t.id; o.textContent = t.label; return o; }));
+const syncMoments = () => { sScene.value = settings.scene; sHat.value = settings.hat; sTops.value = settings.topsTint; sBottoms.value = settings.bottomsTint; sWorkEnd.value = settings.workEnd; sBirthday.value = settings.birthday; sCustom.value = settings.customDates; };
+sScene.addEventListener('change', () => { settings.scene = sScene.value as Scene; persist(); applyLookNow(); });
+sHat.addEventListener('change', () => { settings.hat = sHat.value as Hat; persist(); applyLookNow(); });
+sTops.addEventListener('change', () => { settings.topsTint = sTops.value; persist(); applyLookNow(); });
+sBottoms.addEventListener('change', () => { settings.bottomsTint = sBottoms.value; persist(); applyLookNow(); });
+sWorkEnd.addEventListener('change', () => { settings.workEnd = sWorkEnd.value; persist(); });
+sBirthday.addEventListener('change', () => { const n = normalizeMonthDay(sBirthday.value); settings.birthday = n ?? ''; sBirthday.value = n ?? ''; persist(); applyLookNow(); });
+sCustom.addEventListener('change', () => { settings.customDates = sCustom.value.slice(0, 400); persist(); applyLookNow(); });
 
 function sayTest() { unlockAudio(); stopSpeech(); const v = currentVoice(); v.begin(); v.say("Hello, I'm Mika. Nice to finally meet you."); v.finish?.(); }
 const PRESETS: Record<string, [number, number]> = { calm: [1.0, 0.95], cheeky: [1.2, 1.1], bright: [1.35, 1.15] };
@@ -242,7 +321,7 @@ function showAi() {
   ($('s-ai-dl') as HTMLButtonElement).textContent = neural.status === 'ready' ? 'Downloaded' : 'Download AI voice (about 56 MB)';
 }
 let aiDetail = '';
-neural.onStatus = (_s, d) => { aiDetail = d; showAi(); };
+neural.onStatus = (s, d) => { aiDetail = d; showAi(); if (s === 'ready') speakGreeting(); };
 sEngine.addEventListener('change', () => { settings.engine = sEngine.value === 'ai' ? 'ai' : 'system'; persist(); if (settings.engine === 'ai') void neural.load(); showAi(); });
 sAi.addEventListener('change', () => { settings.aiVoice = sAi.value; persist(); });
 const sAiSpeed = $('s-aispeed') as HTMLInputElement;

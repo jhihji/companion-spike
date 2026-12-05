@@ -14,7 +14,7 @@
 </head>
 <body>
   <div id="app">
-    <div id="stage"><canvas id="cv" aria-label="Mika"></canvas></div>
+    <div id="stage" data-scene="day"><div id="fx" aria-hidden="true"></div><canvas id="cv" aria-label="Mika"></canvas></div>
 
     <header id="top">
       <span id="chip" role="status" aria-live="polite">Starting…</span>
@@ -62,6 +62,17 @@
         <div class="row"><button type="button" id="s-memory">Memory</button><button type="button" id="s-clear">Clear chat history</button></div>
         <div class="row"><button type="button" id="s-test">Test voice</button></div>
         <div class="row"><button type="button" id="s-model">Replace model</button><button type="button" id="s-del">Delete model</button></div>
+        <h3>Look</h3>
+        <label>Scene <select id="s-scene"><option value="auto">Auto (time, season, holidays)</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option><option value="cozy">Cozy</option><option value="winter">Winter</option><option value="party">Party</option></select></label>
+        <label>Hat <select id="s-hat"><option value="auto">Auto (holidays)</option><option value="none">None</option><option value="santa">Santa hat</option><option value="party">Party hat</option></select></label>
+        <label>Top color <select id="s-tops"></select></label>
+        <label>Bottom color <select id="s-bottoms"></select></label>
+        <p class="hint">Colors work best on light clothing; dark clothing barely changes.</p>
+        <h3>Moments</h3>
+        <label>Closing-time reminder (Mon–Fri) <input id="s-workend" type="time" /></label>
+        <label>Birthday (MM-DD) <input id="s-birthday" type="text" inputmode="numeric" placeholder="e.g. 03-07" maxlength="5" /></label>
+        <label>Other dates (one per line: MM-DD Name) <textarea id="s-custom" rows="3" placeholder="06-12 Anniversary"></textarea></label>
+        <p class="hint">Stays on this device. On a special day only its name is sent to the AI so Mika can mention it. Reminders appear while the app is open.</p>
         <pre id="s-diag"></pre>
         <div class="row"><button type="button" id="s-copy">Copy report</button><button value="close" class="primary">Done</button></div>
         <p class="hint">Everything you say stays on this device. <a href="spike.html">Test page</a> · <a href="tts.html">Voice test</a> · <a href="kitten.html">Kitten test</a></p>

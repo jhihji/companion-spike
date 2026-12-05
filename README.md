@@ -36,3 +36,6 @@ npm run verify        # Typen, Tests, Build
 npm run build:pages   # baut nach docs/
 npm run worker:bundle # erzeugt worker/companion-worker.js neu
 ```
+
+## Model change (when the AI model is retired)
+If Mika answers "My language model was retired by the provider", open the Cloudflare dashboard → Workers & Pages → your Worker → Settings → Variables and Secrets → set `LLM_MODEL` to a current model from the Workers AI catalog (for example the successor named in the deprecation notice). Save and deploy. No change in the app is needed. Token prices for the usage display are in `src/core/usage.ts`.

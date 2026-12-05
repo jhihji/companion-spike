@@ -1,4 +1,4 @@
-export const MOODS = ['neutral', 'happy', 'warm', 'surprised', 'thinking', 'cheeky'] as const;
+export const MOODS = ['neutral', 'happy', 'warm', 'surprised', 'thinking', 'cheeky', 'laughing'] as const;
 export type Mood = (typeof MOODS)[number];
 
 /** Liest eine Stimmungsmarke wie "[mood:happy]" am Anfang eines Textes und entfernt sie. */

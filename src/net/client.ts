@@ -25,7 +25,10 @@ export async function streamChat(
     if ((e as Error).name === 'AbortError') throw e;
     throw new ChatError('network');
   }
-  if (!res.ok || !res.body) throw new ChatError(res.status === 429 ? 'rate_limited' : 'http_' + res.status, res.status);
+  if (!res.ok || !res.body) {
+    if (res.status === 502) { try { if ((await res.text()).trim() === 'model_unavailable') throw new ChatError('model_unavailable', 502); } catch (e) { if (e instanceof ChatError) throw e; } }
+    throw new ChatError(res.status === 429 ? 'rate_limited' : 'http_' + res.status, res.status);
+  }
   const reader = res.body.getReader();
   const dec = new TextDecoder();
   let buf = '';

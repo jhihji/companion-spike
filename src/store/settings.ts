@@ -8,9 +8,16 @@ export interface Settings {
   engine: 'system' | 'ai';
   aiVoice: string;
   aiSpeed: number;
+  workEnd: string; // "HH:MM" oder leer
+  birthday: string; // "MM-TT" oder leer
+  customDates: string; // Zeilen "MM-TT Name"
+  scene: 'auto' | 'day' | 'sunset' | 'night' | 'cozy' | 'winter' | 'party';
+  hat: 'auto' | 'none' | 'santa' | 'party';
+  topsTint: string;
+  bottomsTint: string;
 }
 const KEY = 'companion.settings.v1';
-export const DEFAULTS: Settings = { workerUrl: '', recLang: 'en-US', voiceName: '', pitch: 1.15, rate: 1.05, useMemory: true, engine: 'system', aiVoice: 'Kiki', aiSpeed: 1.3 };
+export const DEFAULTS: Settings = { workerUrl: '', recLang: 'en-US', voiceName: '', pitch: 1.15, rate: 1.05, useMemory: true, engine: 'system', aiVoice: 'Kiki', aiSpeed: 1.3, workEnd: '', birthday: '', customDates: '', scene: 'auto', hat: 'auto', topsTint: 'original', bottomsTint: 'original' };
 
 export function loadSettings(): Settings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { ...DEFAULTS }; }

@@ -19,3 +19,8 @@ export function recognitionErrorMessage(error: string): string {
       return 'Speech recognition stopped (' + error + '). You can type instead.';
   }
 }
+
+/** Erkennung endete früh ohne jedes Ergebnis und ohne Fehler (typisch beim ersten Start auf iOS): ein zweiter Versuch lohnt sich. */
+export function shouldRetryEmptyEnd(gotAny: boolean, attempt: number, userStopped: boolean, elapsedMs: number): boolean {
+  return !gotAny && !userStopped && attempt < 1 && elapsedMs < 4000;
+}
