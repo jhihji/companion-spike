@@ -79,7 +79,8 @@
         <h3>Summary</h3>
         <p id="m-summary" class="hint"></p>
         <div class="row"><button type="button" id="m-sum-del">Delete summary</button></div>
-        <label class="stack"><span class="hint">Password for export and import (optional, at least 8 characters). If you forget it, the file cannot be opened.</span><input id="m-pass" type="password" autocomplete="new-password" placeholder="Leave empty for a plain file" /></label>
+        <label class="stack"><span class="hint">Password for export and import (optional, at least 8 characters). If you forget it, the file cannot be opened.</span><input id="m-pass" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Leave empty for a plain file" /></label>
+        <label class="inline"><input id="m-pass-show" type="checkbox" /> Show password</label>
         <div class="row"><button type="button" id="m-export">Export</button><label class="filebtn small">Import<input id="m-import" type="file" /></label><button type="button" id="m-wipe">Delete all memory</button></div>
         <p id="m-msg" class="hint" role="status"></p>
         <div class="row"><button value="close" class="primary">Done</button></div>

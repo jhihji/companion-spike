@@ -13,7 +13,7 @@ import { Speaker, voiceRank } from './voice/speaker';
 import { NeuralSpeaker } from './voice/neural-speaker';
 import type { VoiceOut } from './voice/types';
 import { greeting } from './core/greeting';
-import { decryptText, encryptText, isEncrypted, MIN_PASSWORD } from './core/crypto';
+import { decryptText, decryptWithVariants, encryptText, inspectEncrypted, isEncrypted, MIN_PASSWORD } from './core/crypto';
 import { addUsage, parseUsage, usageText } from './core/usage';
 import { AI_VOICES, DEFAULT_AI_VOICE, isKnownVoice, pickEngine } from './core/voice';
 import { isStandalone } from './platform/env';
@@ -158,6 +158,8 @@ function recordUsage(inChars: number, outChars: number, count = true) {
 }
 const showUsage = () => { $('s-usage').textContent = settings.workerUrl ? usageText(parseUsage((() => { try { return localStorage.getItem('companion.usage'); } catch { return null; } })()), new Date()) : ''; };
 
+$('m-pass-show').addEventListener('change', () => { ($('m-pass') as HTMLInputElement).type = ($('m-pass-show') as HTMLInputElement).checked ? 'text' : 'password'; });
+
 // ---- Begrüßung (nur Text; Ton braucht zuerst eine Berührung)
 let greeted = false;
 function lastSeen(): number | null { try { const v = Number(localStorage.getItem('companion.lastSeen')); return v > 0 ? v : null; } catch { return null; } }
@@ -268,8 +270,14 @@ $('m-export').addEventListener('click', async () => {
   const pass = ($('m-pass') as HTMLInputElement).value;
   if (pass && pass.length < MIN_PASSWORD) { $('m-msg').textContent = `Use at least ${MIN_PASSWORD} characters for the password, or leave it empty.`; return; }
   let text = exportJson(mem);
-  try { if (pass) text = await encryptText(text, pass); } catch { $('m-msg').textContent = 'Encryption is not available here.'; return; }
-  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = pass ? 'mika-memory-encrypted.json' : 'mika-memory.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); $('m-msg').textContent = pass ? 'Exported, encrypted.' : 'Exported (not encrypted).'; }
+  try {
+    if (pass) {
+      text = await encryptText(text, pass);
+      // Gegenprobe: die Datei muss sich mit demselben Passwort wieder öffnen lassen
+      if ((await decryptText(text, pass)) === null) { $('m-msg').textContent = 'Encryption self-check failed. Nothing was saved.'; return; }
+    }
+  } catch { $('m-msg').textContent = 'Encryption is not available here.'; return; }
+  try { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = pass ? 'mika-memory-encrypted.json' : 'mika-memory.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); $('m-msg').textContent = pass ? `Exported, encrypted (password with ${pass.length} characters, checked).` : 'Exported (not encrypted).'; }
   catch { try { await navigator.clipboard.writeText(text); } catch { /* ignorieren */ } }
 });
 $('m-import').addEventListener('change', async (e) => {
@@ -279,8 +287,10 @@ $('m-import').addEventListener('change', async (e) => {
   if (isEncrypted(text)) {
     const pass = ($('m-pass') as HTMLInputElement).value;
     if (!pass) { $('m-msg').textContent = 'This file is encrypted. Enter the password above, then choose the file again.'; input.value = ''; return; }
-    const plain = await decryptText(text, pass);
-    if (plain === null) { $('m-msg').textContent = 'Wrong password, or the file is damaged.'; input.value = ''; return; }
+    if (inspectEncrypted(text) === 'damaged') { $('m-msg').textContent = `This file is damaged or incomplete (${text.length} characters read). Export it again.`; input.value = ''; return; }
+    $('m-msg').textContent = 'Checking password …';
+    const plain = await decryptWithVariants(text, pass);
+    if (plain === null) { $('m-msg').textContent = `Wrong password. You typed ${pass.length} characters. Tap "Show password" to check capital letters and spaces.`; input.value = ''; return; }
     text = plain;
   }
   const m = importJson(text);

@@ -220,3 +220,19 @@ describe('Passwortschutz für den Export', () => {
     expect(await decryptText(JSON.stringify(o), 'longenough1')).toBeNull();
   }, 30000);
 });
+
+import { decryptWithVariants, inspectEncrypted } from '../src/core/crypto';
+describe('Passwort-Import robuster', () => {
+  it('erkennt beschädigte Dateien ohne Passwort', async () => {
+    const enc = await encryptText('{"v":1}', 'longenough1');
+    expect(inspectEncrypted(enc)).toBe('ok');
+    const o = JSON.parse(enc); o.salt = 'AAAA';
+    expect(inspectEncrypted(JSON.stringify(o))).toBe('damaged'); expect(inspectEncrypted('{"format":"mika-memory-encrypted"}')).toBe('damaged'); expect(inspectEncrypted('kaputt')).toBe('damaged');
+  }, 30000);
+  it('akzeptiert Leerzeichen am Rand der Eingabe', async () => {
+    const enc = await encryptText('{"v":1}', 'longenough1');
+    expect(await decryptWithVariants(enc, 'longenough1 ')).toBe('{"v":1}');
+    expect(await decryptWithVariants(enc, ' longenough1')).toBe('{"v":1}');
+    expect(await decryptWithVariants(enc, 'Longenough1')).toBeNull();
+  }, 30000);
+});

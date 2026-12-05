@@ -34,3 +34,21 @@ export async function decryptText(payload: string, pass: string): Promise<string
     return new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(v.iv) }, k, unb64(v.data)));
   } catch { return null; }
 }
+
+/** Prüft nur den Aufbau der Datei (ohne Passwort): "damaged", wenn Felder fehlen oder unlesbar sind. */
+export function inspectEncrypted(payload: string): 'ok' | 'damaged' {
+  try {
+    const v = JSON.parse(payload) as { format?: string; iter?: number; salt?: string; iv?: string; data?: string };
+    if (v.format !== FORMAT || typeof v.salt !== 'string' || typeof v.iv !== 'string' || typeof v.data !== 'string') return 'damaged';
+    if (unb64(v.salt).length !== 16 || unb64(v.iv).length !== 12 || unb64(v.data).length < 17) return 'damaged';
+    return 'ok';
+  } catch { return 'damaged'; }
+}
+
+/** Probiert das Passwort wie eingegeben und ohne Leerzeichen an den Rändern (Tastatur-Eigenheiten). */
+export async function decryptWithVariants(payload: string, pass: string): Promise<string | null> {
+  const first = await decryptText(payload, pass);
+  if (first !== null) return first;
+  const t = pass.trim();
+  return t !== pass && t.length > 0 ? decryptText(payload, t) : null;
+}
