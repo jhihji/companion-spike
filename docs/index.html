@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mika</title>
-  <script type="module" crossorigin src="./assets/main-DJ-pqRh4.js"></script>
+  <script type="module" crossorigin src="./assets/main-DyG8zDvn.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-P2Xu9kJm.js">
   <link rel="modulepreload" crossorigin href="./assets/preload-helper-DUTjbZNf.js">
   <link rel="modulepreload" crossorigin href="./assets/env-BxF02F8W.js">
@@ -47,6 +47,7 @@
       <form method="dialog">
         <h2>Settings</h2>
         <label>Worker address <input id="s-worker" type="url" inputmode="url" placeholder="empty = demo mode" /></label>
+        <p id="s-usage" class="hint" role="status"></p>
         <label>Speech recognition
           <select id="s-lang"><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option><option value="en-AU">English (AU)</option><option value="de-DE">Deutsch</option></select>
         </label>
@@ -83,6 +84,7 @@
         <h3>Summary</h3>
         <p id="m-summary" class="hint"></p>
         <div class="row"><button type="button" id="m-sum-del">Delete summary</button></div>
+        <label class="stack"><span class="hint">Password for export and import (optional, at least 8 characters). If you forget it, the file cannot be opened.</span><input id="m-pass" type="password" autocomplete="new-password" placeholder="Leave empty for a plain file" /></label>
         <div class="row"><button type="button" id="m-export">Export</button><label class="filebtn small">Import<input id="m-import" type="file" /></label><button type="button" id="m-wipe">Delete all memory</button></div>
         <p id="m-msg" class="hint" role="status"></p>
         <div class="row"><button value="close" class="primary">Done</button></div>
