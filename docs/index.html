@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mika</title>
-  <script type="module" crossorigin src="./assets/main-BXePNn3H.js"></script>
+  <script type="module" crossorigin src="./assets/main-sbsRtPzV.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-P2Xu9kJm.js">
   <link rel="modulepreload" crossorigin href="./assets/preload-helper-DUTjbZNf.js">
   <link rel="modulepreload" crossorigin href="./assets/env-wEyYh7Mm.js">
@@ -72,6 +72,12 @@
         <h3>Timers</h3>
         <label class="inline"><input id="timer-awake" type="checkbox" /> Keep the screen on while a timer runs</label>
         <p class="hint">A web app on iPhone can be paused in the background, so a timer may ring late. When you come back, I tell you how long ago it ended.</p>
+        <h3>Quiet rituals</h3>
+        <label class="inline"><input id="rit-weekly" type="checkbox" /> Sunday check-in (from 18:00)</label>
+        <label class="inline"><input id="rit-night" type="checkbox" /> End-of-day check-in</label>
+        <label>Start time <input id="rit-time" type="time" /></label>
+        <label class="inline"><input id="rit-speak" type="checkbox" /> Speak them aloud</label>
+        <p class="hint">Only when the app is open, at most once per week or evening, text only unless you turn on speaking. One question, a short answer, no sounds. After the Sunday check-in you can save a note to your wiki with one tap.</p>
         <h3>Calendar</h3>
         <label class="inline"><input id="cal-shortcut" type="checkbox" /> Add appointments through an iOS Shortcut</label>
         <label>Shortcut name <input id="cal-shortcut-name" type="text" maxlength="60" autocomplete="off" autocapitalize="off" /></label>
