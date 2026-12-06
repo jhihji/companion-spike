@@ -19,6 +19,7 @@ import { OUTFITS, OUTFIT_LABEL, outfitHint, pickOutfit, wantedOutfit, type Outfi
 import { shrinkModel } from './avatar/shrink';
 import { deviceTz, disablePush, enablePush, pushState, syncPush, testPush, type PushState } from './platform/push';
 import { buildIcs, icsHasEvents } from './core/ics';
+import { detectLive, resolveLive } from './platform/live';
 import type { PushPrefs } from './core/pushplan';
 import type { GestureName } from './avatar/gestures';
 import { Listener } from './voice/listener';
@@ -125,7 +126,8 @@ async function send(text: string, viaSpeech = false) {
   try {
     if (settings.workerUrl && !navigator.onLine) { replyEl.textContent = 'You are offline. I cannot think without a connection.'; player.setMood('neutral'); return; }
     let timings: { firstSentenceAt?: number; sentAt: number } = { sentAt: tSend };
-    if (settings.workerUrl) { const msgs = buildMessages(recentHistory(mem), text, 12, settings.useMemory ? memoryBlock(mem) : '', brief, chatContext()); recordUsage(msgs.reduce((a, m) => a + m.content.length, 0), 0); timings = await streamChat(settings.workerUrl, msgs, onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200); recordUsage(0, shown.length, false); }
+    if (settings.workerUrl) { const intent = detectLive(text, new Date()); let liveCtx = ''; if (intent) { setChip(intent.kind === 'weather' ? 'Checking the weather…' : intent.kind === 'rate' ? 'Checking the rate…' : 'Thinking…'); liveCtx = await resolveLive(intent, settings.liveData); if (my !== turn || ac.signal.aborted) return; setChip('Thinking…'); }
+      const msgs = buildMessages(recentHistory(mem), text, 12, settings.useMemory ? memoryBlock(mem) : '', brief, liveCtx ? chatContext() + '\n\n' + liveCtx : chatContext()); recordUsage(msgs.reduce((a, m) => a + m.content.length, 0), 0); timings = await streamChat(settings.workerUrl, msgs, onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200); recordUsage(0, shown.length, false); }
     else await demoStream(onSentence, ac.signal);
     active.finish?.();
     if (my !== turn) return;
@@ -409,7 +411,7 @@ function fillDays(month: number, keep: number) { sBdD.replaceChildren(opt('', 'D
 fillDays(0, 0);
 const commitBirthday = () => { const m = Number(sBdM.value), d = Number(sBdD.value); fillDays(m, d); settings.birthday = m && d ? (monthDayFrom(m, Number(sBdD.value)) ?? '') : ''; persist(); applyLookNow(); };
 sBdM.addEventListener('change', commitBirthday); sBdD.addEventListener('change', commitBirthday);
-const syncMoments = () => { pWe.checked = settings.pushWorkEnd; pOcc.checked = settings.pushOcc; void refreshPushUi(); sOutfit.value = settings.outfit; refreshSlots(); sFx.value = settings.effects; sScene.value = settings.scene; sHat.value = settings.hat; sTops.value = settings.topsTint; sBottoms.value = settings.bottomsTint; sWorkEnd.value = settings.workEnd; const bd = normalizeMonthDay(settings.birthday); const [bm, bdd] = bd ? bd.split('-').map(Number) : [0, 0]; sBdM.value = bm ? String(bm) : ''; fillDays(bm, bdd); sCustom.value = settings.customDates; };
+const syncMoments = () => { liveOn.checked = settings.liveData; pWe.checked = settings.pushWorkEnd; pOcc.checked = settings.pushOcc; void refreshPushUi(); sOutfit.value = settings.outfit; refreshSlots(); sFx.value = settings.effects; sScene.value = settings.scene; sHat.value = settings.hat; sTops.value = settings.topsTint; sBottoms.value = settings.bottomsTint; sWorkEnd.value = settings.workEnd; const bd = normalizeMonthDay(settings.birthday); const [bm, bdd] = bd ? bd.split('-').map(Number) : [0, 0]; sBdM.value = bm ? String(bm) : ''; fillDays(bm, bdd); sCustom.value = settings.customDates; };
 sOutfit.addEventListener('change', () => { settings.outfit = sOutfit.value as typeof settings.outfit; persist(); void ensureOutfit(true); });
 sFx.addEventListener('change', () => { settings.effects = sFx.value as typeof settings.effects; if (settings.effects === 'auto') lsSet('companion.lowPerf', ''); persist(); applyEffects(); });
 sScene.addEventListener('change', () => { settings.scene = sScene.value as Scene; persist(); applyLookNow(); });
@@ -505,6 +507,8 @@ $('m-wipe').addEventListener('click', () => { if ($('m-wipe').dataset.armed !== 
 
 // ---- Benachrichtigungen (Push) und Kalender-Absicherung
 const pStatus = $('push-status'), pOn = $('push-on') as HTMLButtonElement, pOff = $('push-off') as HTMLButtonElement, pTest = $('push-test') as HTMLButtonElement;
+const liveOn = $('live-on') as HTMLInputElement;
+liveOn.addEventListener('change', () => { settings.liveData = liveOn.checked; persist(); });
 const pWe = $('push-workend') as HTMLInputElement, pOcc = $('push-occ') as HTMLInputElement;
 const PUSH_TEXT: Record<PushState, string> = {
   unsupported: 'This browser cannot receive push notifications. The calendar backup below still works.',

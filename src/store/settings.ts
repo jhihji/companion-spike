@@ -19,9 +19,10 @@ export interface Settings {
   outfit: 'auto' | 'casual' | 'pajama' | 'festive';
   pushWorkEnd: boolean;
   pushOcc: boolean;
+  liveData: boolean;
 }
 const KEY = 'companion.settings.v1';
-export const DEFAULTS: Settings = { workerUrl: '', recLang: 'en-US', voiceName: '', pitch: 1.15, rate: 1.05, useMemory: true, engine: 'system', aiVoice: 'Kiki', aiSpeed: 1.3, workEnd: '', birthday: '', customDates: '', scene: 'auto', hat: 'auto', topsTint: 'original', bottomsTint: 'original', effects: 'auto', outfit: 'auto', pushWorkEnd: true, pushOcc: true };
+export const DEFAULTS: Settings = { workerUrl: '', recLang: 'en-US', voiceName: '', pitch: 1.15, rate: 1.05, useMemory: true, engine: 'system', aiVoice: 'Kiki', aiSpeed: 1.3, workEnd: '', birthday: '', customDates: '', scene: 'auto', hat: 'auto', topsTint: 'original', bottomsTint: 'original', effects: 'auto', outfit: 'auto', pushWorkEnd: true, pushOcc: true, liveData: false };
 
 export function loadSettings(): Settings {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') }; } catch { return { ...DEFAULTS }; }

@@ -37,6 +37,9 @@ Feste Texte für Feierabend (Mo bis Fr) und Feiertage, auch bei geschlossener Ap
 4. App: Einstellungen → Notifications → Turn on (nur in der installierten App, iOS ab 16.4).
 Fallback ohne Push: Einstellungen → "Add dates to Calendar (.ics)".
 
+## Live-Daten (Stufe 5, optional, Schalter in den Einstellungen, standardmäßig aus)
+Mika erkennt lokal Wetter- und Wechselkursfragen. Nur Ortsname (Open-Meteo) bzw. Währungscodes (Frankfurter, EZB-Referenzkurse) gehen direkt vom Gerät an diese Dienste; Chattext und Gedächtnis nie. Kein Worker-Update nötig. Code: `src/core/live.ts` (Erkennung, Texte), `src/platform/live.ts` (Abrufe). Nachrichten, Kurse und Suche bleiben bewusst nicht verfügbar; Mika sagt das ehrlich.
+
 ## Entwickeln
 ```
 npm install
