@@ -11,11 +11,11 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mika</title>
-  <script type="module" crossorigin src="./assets/main-DFPOr___.js"></script>
+  <script type="module" crossorigin src="./assets/main-CoCEJwam.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-P2Xu9kJm.js">
   <link rel="modulepreload" crossorigin href="./assets/preload-helper-DUTjbZNf.js">
   <link rel="modulepreload" crossorigin href="./assets/env-wEyYh7Mm.js">
-  <link rel="stylesheet" crossorigin href="./assets/main-fzFZy3xk.css">
+  <link rel="stylesheet" crossorigin href="./assets/main-BvZFpbUg.css">
 <link rel="manifest" href="./manifest.webmanifest"></head>
 <body>
   <div id="app">
@@ -33,7 +33,9 @@
       <p id="setup-msg" class="hint"></p>
     </section>
 
-    <div id="sub" aria-live="polite"><span id="you"></span><span id="reply"></span></div>
+    <div id="timers" aria-label="Running timers"></div>
+
+    <div id="sub" aria-live="polite"><span id="you"></span><span id="reply"></span><div id="actions"></div></div>
 
     <form id="bar" autocomplete="off">
       <input id="txt" type="text" placeholder="Type a message" enterkeyhint="send" aria-label="Message" />
@@ -64,9 +66,12 @@
         <label>Pitch <input id="s-pitch" type="range" min="0.6" max="1.8" step="0.05" /></label>
         <label>Speed <input id="s-rate" type="range" min="0.7" max="1.5" step="0.05" /></label>
         <label class="inline"><input id="s-usemem" type="checkbox" /> Use memory in conversations</label>
-        <div class="row"><button type="button" id="s-memory">Memory</button><button type="button" id="s-clear">Clear chat history</button></div>
+        <div class="row"><button type="button" id="s-memory">Memory</button><button type="button" id="s-wiki">Wiki</button><button type="button" id="s-clear">Clear chat history</button></div>
         <div class="row"><button type="button" id="s-test">Test voice</button></div>
         <div class="row"><button type="button" id="s-model">Replace model</button><button type="button" id="s-del">Delete model</button></div>
+        <h3>Timers</h3>
+        <label class="inline"><input id="timer-awake" type="checkbox" /> Keep the screen on while a timer runs</label>
+        <p class="hint">A web app on iPhone can be paused in the background, so a timer may ring late. When you come back, I tell you how long ago it ended.</p>
         <h3>Live data</h3>
         <label class="inline"><input id="live-on" type="checkbox" /> Let Mika check weather and exchange rates</label>
         <p class="hint">When you ask about the weather or a currency, only the place name or the currency codes are sent, straight from this phone to Open-Meteo and Frankfurter (ECB rates). Your chat text and memory never leave the chat. Off by default. Weather data by Open-Meteo.com.</p>
@@ -99,6 +104,27 @@
         <pre id="s-diag"></pre>
         <div class="row"><button type="button" id="s-copy">Copy report</button><button value="close" class="primary">Done</button></div>
         <p class="hint">Everything you say stays on this device. <a href="spike.html">Test page</a> · <a href="tts.html">Voice test</a> · <a href="kitten.html">Kitten test</a></p>
+      </form>
+    </dialog>
+
+    <dialog id="wiki">
+      <form method="dialog">
+        <h2>Wiki</h2>
+        <p class="hint">Your own notes, stored only on this device. Separate from Memory. When a note matches your question, its text is sent to the AI as context, like memory.</p>
+        <div id="w-list-view">
+          <input id="w-q" type="search" placeholder="Search notes" aria-label="Search notes" autocomplete="off" />
+          <ul id="w-list" class="mem"></ul>
+          <div class="row"><button type="button" id="w-new" class="primary">New note</button></div>
+        </div>
+        <div id="w-edit-view" hidden>
+          <label>Title <input id="w-title" type="text" maxlength="80" autocomplete="off" /></label>
+          <label>Category <input id="w-cat" type="text" maxlength="30" list="w-cats" autocomplete="off" /></label>
+          <datalist id="w-cats"></datalist>
+          <label>Text <textarea id="w-text" rows="7" maxlength="4000"></textarea></label>
+          <div class="row"><button type="button" id="w-cancel">Back</button><button type="button" id="w-del">Delete</button><button type="button" id="w-save" class="primary">Save</button></div>
+        </div>
+        <p id="w-msg" class="hint" role="status"></p>
+        <div class="row"><button value="close">Close</button></div>
       </form>
     </dialog>
 
