@@ -110,7 +110,7 @@ export function parseWhen(text: string, now: Date): When | null {
   if ((m = /\b(\d{1,2}):(\d{2})\s*(am|pm)?\b/.exec(t))) { h = Number(m[1]); min = Number(m[2]); if (m[3] === 'pm' && h < 12) h += 12; if (m[3] === 'am' && h === 12) h = 0; }
   else if ((m = /\b(\d{1,2})\s*(am|pm)\b/.exec(t))) { h = Number(m[1]); if (m[2] === 'pm' && h < 12) h += 12; if (m[2] === 'am' && h === 12) h = 0; }
   else if ((m = /\b(\d{1,2})(?:[.:](\d{2}))?\s*uhr\b/.exec(t))) { h = Number(m[1]); min = m[2] ? Number(m[2]) : 0; }
-  else if ((m = /\b(?:at|um|gegen|around)\s+(\d{1,2})(?![\d:.])\b/.exec(t))) { h = Number(m[1]); }
+  else if ((m = /\b(?:at|um|gegen|around)\s+(\d{1,2})(?!\d|:\d|\.\d)\b/.exec(t))) { h = Number(m[1]); }
   else if (/\b(noon|mittags?|midday)\b/.test(t)) { h = 12; }
   else if (/\b(midnight|mitternacht)\b/.test(t)) { h = 0; }
   else if (/\b(tonight|this evening|heute abend|abends?|evening)\b/.test(t)) { h = 20; }

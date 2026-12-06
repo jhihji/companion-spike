@@ -9,6 +9,7 @@ const VIEW_W = 400, VIEW_H = 800;
  */
 export class Stage {
   private current: SceneId | null = null;
+  private decorOn = false;
   private effects: Effects = 'full';
   private layer: HTMLElement | null = null;
   private glow: HTMLElement | null = null;
@@ -18,8 +19,8 @@ export class Stage {
   }
 
   /** Rechnet die SVG-Szene in ein halbaufgelöstes Bild (die Unschärfe verdeckt den Verlust). */
-  private async bake(s: SceneId): Promise<HTMLElement> {
-    const svg = sceneSvg(s).replace('<svg ', '<svg width="400" height="800" ');
+  private async bake(s: SceneId, decor: boolean): Promise<HTMLElement> {
+    const svg = sceneSvg(s, decor).replace('<svg ', '<svg width="400" height="800" ');
     const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
     const img = new Image(); img.decoding = 'async'; img.src = url;
     try {
@@ -33,12 +34,12 @@ export class Stage {
     } catch { img.className = 'bg-img'; img.alt = ''; return img; }
   }
 
-  async setScene(s: SceneId) {
-    if (s === this.current) return;
+  async setScene(s: SceneId, decor = false) {
+    if (s === this.current && decor === this.decorOn) return;
     const first = this.current === null;
-    this.current = s; this.root.dataset.scene = s;
+    this.current = s; this.decorOn = decor; this.root.dataset.scene = s; this.root.dataset.decor = decor ? 'winter' : '';
     const my = ++this.token;
-    const el = await this.bake(s);
+    const el = await this.bake(s, decor);
     if (my !== this.token) return; // inzwischen wurde eine andere Szene gewählt
     const next = document.createElement('div');
     next.className = 'bg-layer' + (first ? ' on' : '');
@@ -52,6 +53,7 @@ export class Stage {
   setEffects(e: Effects) { if (e !== this.effects) { this.effects = e; this.renderFx(); } }
   get mode(): Effects { return this.effects; }
   get scene() { return this.current; }
+  get decor() { return this.decorOn; }
 
   /** Beim Verbergen der App Animationen anhalten (spart Akku). */
   setPaused(p: boolean) { this.root.classList.toggle('paused', p); }

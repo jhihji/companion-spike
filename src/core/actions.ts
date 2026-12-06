@@ -36,12 +36,17 @@ const TEMPORAL: RegExp[] = [
 ];
 
 /** Zweck aus „remind me on friday at 6pm to call mom“ -> „call mom“. Zeit- und Dauerangaben werden zuvor entfernt. */
-export function extractWhat(text: string): string {
+export function extractWhat(text: string, fallback = false): string {
   let t = ' ' + text.trim() + ' ';
   for (const re of TEMPORAL) t = t.replace(re, ' ');
   t = t.replace(/\s+/g, ' ').trim();
   const m = /\b(?:to|about|that|an|daran,?\s*dass|dass|wegen|for|für|fuer|called|named)\s+(.{2,80})$/i.exec(t);
   let w = m ? m[1] : '';
+  if (!w && fallback) {
+    // Ohne „to/about/…“: Rest nach Entfernen der Auftrags-Floskeln („remind me tomorrow at 9: test“)
+    const rest = t.replace(/\b(?:please|bitte|can you|could you|kannst du|set\s+(?:a|an|my)\s+(?:reminder|appointment|event)|(?:a|an|my)\s+(?:reminder|appointment|event)|remind\s+me|reminder|erinner\w*|erinnerung|add\s+(?:an?\s+)?(?:appointment|event)|termin|me|mir|mich)\b/gi, ' ').replace(/[:;,.!?]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (rest.length >= 2) w = rest;
+  }
   w = w.replace(/^(?:the|a|an|die|den|das|der|dem)\s+(?=\S)/i, '');
   w = w.replace(/\b(?:in|on|at|um|am|for|für)\s*$/i, '');
   return trimEnd(w).slice(0, 80);
@@ -98,8 +103,8 @@ export function detectAction(text: string, now: Date, memo?: ActionMemo | null):
   }
   if (/\b(?:remind me|reminder|erinner\w*\s+mich|erinnerung|set an? (?:appointment|event))\b/i.test(t)) {
     const w = parseWhen(t, now);
-    const title = extractWhat(t) || 'Reminder';
-    return w ? { kind: 'remind', when: w.date, hadTime: w.hadTime, past: w.past, title } : { kind: 'need', what: 'time', title: extractWhat(t) };
+    const title = extractWhat(t, true) || 'Reminder';
+    return w ? { kind: 'remind', when: w.date, hadTime: w.hadTime, past: w.past, title } : { kind: 'need', what: 'time', title: extractWhat(t, true) };
   }
 
   // Wiki-Notiz

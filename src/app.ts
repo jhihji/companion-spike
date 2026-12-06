@@ -2,7 +2,7 @@ import './app.css';
 import { registerSW } from 'virtual:pwa-register';
 import { AvatarPlayer } from './avatar/player';
 import { buildMessages, contextLine } from './core/persona';
-import { occasionsFor, resolveHat, resolveScene, normalizeMonthDay, monthDayFrom, daysInMonth, dayKey, type Hat, type Scene } from './core/occasions';
+import { occasionsFor, resolveHat, resolveScene, resolveDecor, normalizeMonthDay, monthDayFrom, daysInMonth, dayKey, type Hat, type Scene, type Decor } from './core/occasions';
 import { workEndDue, workEndLine, workEndKey } from './core/reminders';
 import { TINTS } from './avatar/look';
 import { LIGHTS } from './avatar/scenes';
@@ -22,8 +22,10 @@ import { buildIcs, icsHasEvents } from './core/ics';
 import { detectLive, diagnoseLive, resolveLiveFull } from './platform/live';
 import { dropRefusals, liveFixedReply, withLiveData, type LiveMemo } from './core/live';
 import { detectAction, hasToolTag, parseToolTag, stripToolTags, toolPrompt, type ActionMemo } from './core/actions';
-import { parseWikiList } from './core/wiki';
+import { exportWithWiki, wikiFromExport } from './core/wiki';
 import { Tools } from './ui/tools';
+import { cleanShortcutName } from './core/shortcut';
+import { RITUAL_TTL_MS, nightKeyOf, ritualDue, ritualHint, ritualLine, weekKeyOf, weeklyNoteTitle, type RitualKind, type RitualSettings } from './core/rituals';
 import { APP_VERSION } from './version';
 import type { PushPrefs } from './core/pushplan';
 import type { GestureName } from './avatar/gestures';
@@ -108,7 +110,8 @@ async function demoStream(onSentence: (s: string) => void, signal: AbortSignal) 
 const LIVE_FAILED_TEXT = 'Live data: the lookup service did not answer just now. Say lightly that the weather or rate service did not respond and offer to try again in a moment.';
 let liveMemo: LiveMemo | null = null;
 let actionMemo: ActionMemo | null = null;
-const tools = new Tools({ awake: () => settings.timerAwake, announce: (t) => { replyEl.textContent = t; tools.showBanner(t); try { const v = currentVoice(); v.begin(); v.say(t); v.finish?.(); player.setMood('happy'); } catch { /* ignorieren */ } } });
+let ritual: { kind: RitualKind; at: number } | null = null;
+const tools = new Tools({ awake: () => settings.timerAwake, shortcut: () => (settings.calShortcut ? cleanShortcutName(settings.calShortcutName) : null), announce: (t) => { replyEl.textContent = t; tools.showBanner(t); try { const v = currentVoice(); v.begin(); v.say(t); v.finish?.(); player.setMood('happy'); } catch { /* ignorieren */ } } });
 void tools.init();
 async function send(text: string, viaSpeech = false) {
   text = text.trim();
@@ -119,6 +122,8 @@ async function send(text: string, viaSpeech = false) {
   const ac = new AbortController(); abort = ac;
   youEl.textContent = text; replyEl.textContent = ''; markSeen(); tools.clearActions();
   const act = detectAction(text, new Date(), actionMemo);
+  const rit = !act && ritual && Date.now() - ritual.at < RITUAL_TTL_MS ? ritual : null; if (!act) ritual = null;
+  const quiet = !!rit && !settings.ritualSpeak;
   player.setMood('thinking'); setChip('Thinking…');
   const brief = active === neural && neural.rtf > 0.8;
   active.begin();
@@ -136,7 +141,7 @@ async function send(text: string, viaSpeech = false) {
     if (first) { first = false; const p = parseMoodTag(raw); s = p.text; if (p.mood) { player.setMood(p.mood as Mood); moodTag = p.mood; } else player.setMood('neutral'); }
     shown = (shown + ' ' + s).trim();
     replyEl.textContent = shown;
-    active.say(s);
+    if (!quiet) active.say(s);
   };
   try {
     if (!act && settings.workerUrl && !navigator.onLine) { replyEl.textContent = 'You are offline. I cannot think without a connection.'; player.setMood('neutral'); return; }
@@ -150,7 +155,7 @@ async function send(text: string, viaSpeech = false) {
         const tool = !hasData;
         const hist = settings.liveData ? dropRefusals(recentHistory(mem)) : recentHistory(mem);
         const wctx = tools.wikiContext(text);
-        const ctx0 = [chatContext(), hasData ? liveCtx : tool ? toolPrompt(settings.liveData) : '', wctx].filter(Boolean).join('\n\n');
+        const ctx0 = [chatContext(), rit ? ritualHint(rit.kind) : '', hasData ? liveCtx : tool ? toolPrompt(settings.liveData) : '', wctx].filter(Boolean).join('\n\n');
         const msgs = buildMessages(hasData ? hist.slice(-4) : hist, hasData ? withLiveData(text, liveCtx) : text, 12, memoryContext(mem, settings.useMemory), brief, ctx0);
         allowTag = tool;
         recordUsage(msgs.reduce((a, m) => a + m.content.length, 0), 0); timings = await streamChat(settings.workerUrl, msgs, onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200); recordUsage(0, shown.length, false);
@@ -176,6 +181,7 @@ async function send(text: string, viaSpeech = false) {
     if (my !== turn) return;
     mem = addExchange(mem, text, (moodTag ? `[mood:${moodTag}] ` : '') + shown);
     persistMemory();
+    if (rit?.kind === 'weekly' && shown) tools.offerNote({ title: weeklyNoteTitle(new Date()), category: 'Weekly', text });
     if (settings.workerUrl && settings.useMemory) setTimeout(() => void consolidate(), 2500);
     mRec = { turn: my, viaSpeech: String(viaSpeech), mode: settings.workerUrl ? 'worker' : 'demo', sendToFirstSentenceMs: Math.round((timings.firstSentenceAt ?? performance.now()) - tSend), sendToVoiceMs: tAudio ? Math.round(tAudio - tSend) : -1, voice: active === neural ? 'ai' : 'system', ...(active === neural ? { aiRtf: Number(neural.rtf.toFixed(2)), aiGaps: neural.lastGaps } : {}) };
     metrics.push(mRec);
@@ -251,7 +257,7 @@ function applyLookNow() {
   const now = new Date(), occ = todaysOccasions(now);
   player.applyLook({ tops: settings.topsTint, bottoms: settings.bottomsTint, hat: resolveHat(settings.hat as Hat, occ) });
   const scene = resolveScene(settings.scene as Scene, now, occ);
-  void stage.setScene(scene); player.setLighting(LIGHTS[scene]); applyEffects();
+  void stage.setScene(scene, resolveDecor(settings.decor as Decor, scene, now)); player.setLighting(LIGHTS[scene]); applyEffects();
 }
 
 // Sprechen: Begrüßung, Anlass oder Erinnerung. iOS erlaubt Ton erst nach einer Berührung.
@@ -273,10 +279,10 @@ document.addEventListener('click', (e) => {
   if (greetingPending) { unlockAudio(); speakGreeting(); }
 }, true);
 
-function deliver(g: { mood: Mood; text: string }, gesture: GestureName | null = 'wave') {
+function deliver(g: { mood: Mood; text: string }, gesture: GestureName | null = 'wave', speak = true) {
   replyEl.textContent = g.text; player.setMood(g.mood); markSeen();
   if (gesture) player.gesture(gesture);
-  greetingPending = g.text; greetingAt = Date.now(); speakGreeting();
+  greetingAt = Date.now(); if (speak) { greetingPending = g.text; speakGreeting(); }
   setTimeout(() => { if (!anySpeaking() && !abort) player.setMood('neutral'); }, 4000);
 }
 function reminderDue(now = new Date()) { return workEndDue({ now, workEnd: settings.workEnd, lastDay: ls('companion.workEndDay') }); }
@@ -286,6 +292,22 @@ function checkReminder() {
   deliver(workEndLine(), 'tease');
 }
 setInterval(checkReminder, 30_000);
+// Ruhige Rituale: Sonntags-Check-in und Tagesabschluss (nur bei offener App, nur Text, wenn nicht anders eingestellt)
+const ritualSettings = (): RitualSettings => ({ weeklyOn: settings.ritualWeekly, nightOn: settings.ritualNight, nightTime: settings.ritualNightTime });
+const ritualNow = (now = new Date()): RitualKind | null => ritualDue({ now, settings: ritualSettings(), lastWeekly: ls('companion.ritualWeekly'), lastNight: ls('companion.ritualNight') });
+function deliverRitual(kind: RitualKind, now = new Date()) {
+  if (kind === 'weekly') { lsSet('companion.ritualWeekly', weekKeyOf(now)); if (ritualDue({ now, settings: { ...ritualSettings(), weeklyOn: false }, lastWeekly: '', lastNight: ls('companion.ritualNight') }) === 'night') lsSet('companion.ritualNight', nightKeyOf(now)); }
+  else lsSet('companion.ritualNight', nightKeyOf(now));
+  ritual = { kind, at: Date.now() };
+  deliver(ritualLine(kind), null, settings.ritualSpeak);
+}
+function checkRitual() {
+  if (!greeted || abort || anySpeaking() || listener.active || document.hidden || !currentOutfit || greetingPending) return;
+  if (Date.now() - lastActivity < 60_000 || document.querySelector('dialog[open]')) return;
+  const k = ritualNow(); if (k) deliverRitual(k);
+}
+setInterval(checkRitual, 60_000);
+setInterval(() => { if (!document.hidden && ($('setup') as HTMLElement).hidden) applyLookNow(); }, 5 * 60_000); // Tageszeit nachführen, auch wenn die App lange im Vordergrund bleibt
 // Spontane Rückfrage aus dem Gedächtnis: nur bei offener App und längerer Ruhe, selten (höchstens 3 pro Tag).
 let lastActivity = Date.now();
 for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { lastActivity = Date.now(); }, true);
@@ -325,6 +347,7 @@ function showGreeting(force = false) {
   const occ = todaysOccasions(now).find((o) => !occasionSeen(o.id, now));
   if (occ) { markOccasion(occ.id, now); deliver({ mood: occ.mood, text: occ.text }, occ.mood === 'happy' ? 'bounce' : 'wave'); return; }
   if (reminderDue(now)) { lsSet('companion.workEndDay', workEndKey(now)); deliver(workEndLine(), 'tease'); return; }
+  const rk = ritualNow(now); if (rk) { deliverRitual(rk, now); return; }
   const g = greeting({ now, lastSeen: lastSeen(), mem });
   deliver(g, g.text.startsWith('Back already') || g.text.startsWith('Oh, you came back') ? null : 'wave');
 }
@@ -444,7 +467,7 @@ sPitch.addEventListener('input', () => { settings.pitch = Number(sPitch.value); 
 sRate.addEventListener('input', () => { settings.rate = Number(sRate.value); persist(); });
 
 // Look und Momente
-const sOutfit = $('s-outfit') as HTMLSelectElement, sFx = $('s-fx') as HTMLSelectElement, sScene = $('s-scene') as HTMLSelectElement, sHat = $('s-hat') as HTMLSelectElement, sTops = $('s-tops') as HTMLSelectElement, sBottoms = $('s-bottoms') as HTMLSelectElement;
+const sOutfit = $('s-outfit') as HTMLSelectElement, sFx = $('s-fx') as HTMLSelectElement, sScene = $('s-scene') as HTMLSelectElement, sDecor = $('s-decor') as HTMLSelectElement, sHat = $('s-hat') as HTMLSelectElement, sTops = $('s-tops') as HTMLSelectElement, sBottoms = $('s-bottoms') as HTMLSelectElement;
 const sWorkEnd = $('s-workend') as HTMLInputElement, sBdM = $('s-bd-m') as HTMLSelectElement, sBdD = $('s-bd-d') as HTMLSelectElement, sCustom = $('s-custom') as HTMLTextAreaElement;
 for (const sel of [sTops, sBottoms]) sel.replaceChildren(...TINTS.map((t) => { const o = document.createElement('option'); o.value = t.id; o.textContent = t.label; return o; }));
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -454,10 +477,11 @@ function fillDays(month: number, keep: number) { sBdD.replaceChildren(opt('', 'D
 fillDays(0, 0);
 const commitBirthday = () => { const m = Number(sBdM.value), d = Number(sBdD.value); fillDays(m, d); settings.birthday = m && d ? (monthDayFrom(m, Number(sBdD.value)) ?? '') : ''; persist(); applyLookNow(); };
 sBdM.addEventListener('change', commitBirthday); sBdD.addEventListener('change', commitBirthday);
-const syncMoments = () => { liveOn.checked = settings.liveData; pWe.checked = settings.pushWorkEnd; pOcc.checked = settings.pushOcc; void refreshPushUi(); sOutfit.value = settings.outfit; refreshSlots(); sFx.value = settings.effects; sScene.value = settings.scene; sHat.value = settings.hat; sTops.value = settings.topsTint; sBottoms.value = settings.bottomsTint; sWorkEnd.value = settings.workEnd; const bd = normalizeMonthDay(settings.birthday); const [bm, bdd] = bd ? bd.split('-').map(Number) : [0, 0]; sBdM.value = bm ? String(bm) : ''; fillDays(bm, bdd); sCustom.value = settings.customDates; };
+const syncMoments = () => { liveOn.checked = settings.liveData; pWe.checked = settings.pushWorkEnd; pOcc.checked = settings.pushOcc; void refreshPushUi(); sOutfit.value = settings.outfit; refreshSlots(); sFx.value = settings.effects; sScene.value = settings.scene; sDecor.value = settings.decor; sHat.value = settings.hat; sTops.value = settings.topsTint; sBottoms.value = settings.bottomsTint; sWorkEnd.value = settings.workEnd; const bd = normalizeMonthDay(settings.birthday); const [bm, bdd] = bd ? bd.split('-').map(Number) : [0, 0]; sBdM.value = bm ? String(bm) : ''; fillDays(bm, bdd); sCustom.value = settings.customDates; };
 sOutfit.addEventListener('change', () => { settings.outfit = sOutfit.value as typeof settings.outfit; persist(); void ensureOutfit(true); });
 sFx.addEventListener('change', () => { settings.effects = sFx.value as typeof settings.effects; if (settings.effects === 'auto') lsSet('companion.lowPerf', ''); persist(); applyEffects(); });
 sScene.addEventListener('change', () => { settings.scene = sScene.value as Scene; persist(); applyLookNow(); });
+sDecor.addEventListener('change', () => { settings.decor = sDecor.value as Decor; persist(); applyLookNow(); });
 sHat.addEventListener('change', () => { settings.hat = sHat.value as Hat; persist(); applyLookNow(); });
 sTops.addEventListener('change', () => { settings.topsTint = sTops.value; persist(); applyLookNow(); });
 sBottoms.addEventListener('change', () => { settings.bottomsTint = sBottoms.value; persist(); applyLookNow(); });
@@ -517,7 +541,7 @@ $('m-sum-del').addEventListener('click', () => { mem = clearSummary(mem); persis
 $('m-export').addEventListener('click', async () => {
   const pass = ($('m-pass') as HTMLInputElement).value;
   if (pass && pass.length < MIN_PASSWORD) { $('m-msg').textContent = `Use at least ${MIN_PASSWORD} characters for the password, or leave it empty.`; return; }
-  let text = JSON.stringify({ ...(JSON.parse(exportJson(mem)) as object), wiki: tools.wikiList() }, null, 1);
+  let text = exportWithWiki(exportJson(mem), tools.wikiList());
   try {
     if (pass) {
       text = await encryptText(text, pass);
@@ -543,7 +567,7 @@ $('m-import').addEventListener('change', async (e) => {
   }
   const m = importJson(text);
   $('m-msg').textContent = m ? 'Imported.' : 'That file is not a valid memory export.';
-  if (m) { mem = m; persistMemory(); renderMemory(); try { const w = parseWikiList((JSON.parse(text) as { wiki?: unknown }).wiki); if (w.length) tools.mergeImported(w); } catch { /* kein Wiki enthalten */ } }
+  if (m) { mem = m; persistMemory(); renderMemory(); const w = wikiFromExport(text); if (w.length) tools.mergeImported(w); }
   input.value = '';
 });
 $('m-wipe').addEventListener('click', () => { if ($('m-wipe').dataset.armed !== '1') { $('m-wipe').dataset.armed = '1'; $('m-wipe').textContent = 'Tap again to delete everything'; setTimeout(() => { $('m-wipe').dataset.armed = ''; $('m-wipe').textContent = 'Delete all memory'; }, 4000); return; } mem = emptyMemory(); persistMemory(); renderMemory(); $('m-wipe').dataset.armed = ''; $('m-wipe').textContent = 'Delete all memory'; });
@@ -553,6 +577,11 @@ const pStatus = $('push-status'), pOn = $('push-on') as HTMLButtonElement, pOff 
 const liveOn = $('live-on') as HTMLInputElement;
 $('app-version').textContent = 'Stufe ' + APP_VERSION;
 const awakeOn = $('timer-awake') as HTMLInputElement; awakeOn.checked = settings.timerAwake; awakeOn.addEventListener('change', () => { settings.timerAwake = awakeOn.checked; persist(); });
+const rW = $('rit-weekly') as HTMLInputElement, rN = $('rit-night') as HTMLInputElement, rT = $('rit-time') as HTMLInputElement, rS = $('rit-speak') as HTMLInputElement;
+rW.checked = settings.ritualWeekly; rN.checked = settings.ritualNight; rT.value = settings.ritualNightTime; rS.checked = settings.ritualSpeak;
+rW.addEventListener('change', () => { settings.ritualWeekly = rW.checked; persist(); }); rN.addEventListener('change', () => { settings.ritualNight = rN.checked; persist(); });
+rT.addEventListener('change', () => { settings.ritualNightTime = /^\d{2}:\d{2}$/.test(rT.value) ? rT.value : '22:30'; rT.value = settings.ritualNightTime; persist(); }); rS.addEventListener('change', () => { settings.ritualSpeak = rS.checked; persist(); });
+const scOn = $('cal-shortcut') as HTMLInputElement, scName = $('cal-shortcut-name') as HTMLInputElement; scOn.checked = settings.calShortcut; scName.value = settings.calShortcutName; scOn.addEventListener('change', () => { settings.calShortcut = scOn.checked; persist(); }); scName.addEventListener('change', () => { settings.calShortcutName = cleanShortcutName(scName.value); scName.value = settings.calShortcutName; persist(); });
 liveOn.addEventListener('change', () => { settings.liveData = liveOn.checked; persist(); });
 $('live-test').addEventListener('click', async () => { const el = $('live-status'); el.textContent = 'Testing…'; el.textContent = await diagnoseLive(); });
 const pWe = $('push-workend') as HTMLInputElement, pOcc = $('push-occ') as HTMLInputElement;

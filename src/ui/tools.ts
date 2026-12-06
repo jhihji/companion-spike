@@ -6,6 +6,7 @@ import { addTimer, ago, formatRemaining, parseTimers, removeTimers, splitTimers,
 import { addNote, categories, deleteEntry, filterWiki, mergeWiki, saveEntry, WIKI, wikiContext, type WikiEntry } from '../core/wiki';
 import { describeNeed, describeTimer, describeWhen, type Action, type ActionMemo } from '../core/actions';
 import { buildEventIcs } from '../core/ics';
+import { shortcutUrl } from '../core/shortcut';
 import { loadWiki, saveWiki } from '../store/wikiStore';
 
 const TKEY = 'companion.timers.v1', HKEY = 'companion.timerHint';
@@ -14,7 +15,7 @@ const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { r
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignorieren */ } };
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
 
-export interface ToolsDeps { announce: (text: string) => void; awake: () => boolean }
+export interface ToolsDeps { announce: (text: string) => void; awake: () => boolean; shortcut: () => string | null }
 export interface ExecResult { reply: string; memo?: Omit<ActionMemo, 'at'> }
 
 export class Tools {
@@ -136,17 +137,33 @@ export class Tools {
   }
 
   // ---- Termin-Button
-  clearActions() { this.pending = null; this.renderActions(); }
-  showBanner(text: string) { this.banner = text; this.renderActions(); }
+  clearActions() { this.pending = null; this.offer = null; this.renderActions(); }
+  showBanner(text: string) { this.banner = text; this.bannerLabel = 'Got it'; this.renderActions(); }
   private banner = '';
+  private bannerLabel = 'Got it';
+  private offer: { title: string; category: string; text: string } | null = null;
+  /** Bietet an, den Text als Notiz im Wiki zu speichern (ein Tipp, nie automatisch). */
+  offerNote(n: { title: string; category: string; text: string }) { this.offer = n; this.renderActions(); }
   private renderActions() {
     const box = $('actions'); box.replaceChildren();
-    if (this.banner) { const b = document.createElement('button'); b.type = 'button'; b.className = 'soft'; b.textContent = 'Got it'; b.addEventListener('click', () => { this.banner = ''; this.renderActions(); }); box.append(b); }
-    if (this.pending) {
-      const b = document.createElement('button'); b.type = 'button'; b.className = 'cta'; b.textContent = 'Add to Calendar'; b.id = 'act-ics';
-      b.addEventListener('click', () => void this.saveIcs());
+    if (this.banner) { const b = document.createElement('button'); b.type = 'button'; b.className = 'soft'; b.textContent = this.bannerLabel || this.banner; b.addEventListener('click', () => { this.banner = ''; this.renderActions(); }); box.append(b); }
+    if (this.offer) {
+      const o = this.offer; const b = document.createElement('button'); b.type = 'button'; b.className = 'soft'; b.id = 'act-note'; b.textContent = 'Save to wiki';
+      b.addEventListener('click', () => { const r = addNote(this.wiki, o, Date.now(), uid); this.offer = null; if (r.status === 'added' || r.status === 'appended') { this.wiki = r.list; this.persistWiki(); this.renderWiki(); this.banner = 'Saved to your wiki'; } else this.banner = r.status === 'exists' ? 'Already in your wiki' : r.status === 'full' ? 'Your wiki is full' : 'Nothing to save'; this.bannerLabel = ''; this.renderActions(); });
       box.append(b);
     }
+    if (this.pending) {
+      const sc = this.d.shortcut();
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'cta'; b.textContent = 'Add to Calendar'; b.id = 'act-ics';
+      b.addEventListener('click', () => { if (sc) this.runShortcut(sc); else void this.saveIcs(); });
+      box.append(b);
+      if (sc) { const f = document.createElement('button'); f.type = 'button'; f.className = 'soft'; f.id = 'act-file'; f.textContent = 'Save as file (.ics)'; f.addEventListener('click', () => void this.saveIcs()); box.append(f); }
+    }
+  }
+  /** Öffnet den Kurzbefehl; der Termin bleibt sichtbar, bis der Nutzer ihn bestätigt oder die nächste Nachricht sendet. */
+  private runShortcut(name: string) {
+    const p = this.pending; if (!p) return;
+    window.location.href = shortcutUrl(name, { title: p.title, start: p.start });
   }
   private async saveIcs() {
     const p = this.pending; if (!p) return;
@@ -156,7 +173,7 @@ export class Tools {
       if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: p.title });
       else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = 'mika-event.ics'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); }
       this.pending = null; this.renderActions();
-    } catch (e) { if ((e as Error).name !== 'AbortError') { this.pending = null; this.banner = 'Could not open the calendar file. Try again.'; this.pending = p; this.renderActions(); } }
+    } catch (e) { if ((e as Error).name !== 'AbortError') { this.pending = null; this.banner = 'Could not open the calendar file. Try again.'; this.bannerLabel = ''; this.pending = p; this.renderActions(); } }
   }
 
   // ---- Wiki-Oberfläche

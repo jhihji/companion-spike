@@ -91,3 +91,10 @@ export function mergeWiki(current: WikiEntry[], incoming: WikiEntry[]): WikiEntr
   const ids = new Set(current.map((e) => e.id));
   return [...current, ...incoming.filter((e) => !ids.has(e.id))].slice(0, WIKI.maxEntries);
 }
+
+/** Backup: hängt das Wiki an den Gedächtnis-Export an (ein gemeinsamer, optional verschlüsselter Datei-Inhalt). */
+export const exportWithWiki = (memJson: string, list: WikiEntry[]): string => JSON.stringify({ ...(JSON.parse(memJson) as object), wiki: list }, null, 1);
+/** Liest das Wiki aus einer Export-Datei; ohne Wiki oder bei kaputten Daten leer. */
+export function wikiFromExport(text: string): WikiEntry[] {
+  try { return parseWikiList((JSON.parse(text) as { wiki?: unknown }).wiki); } catch { return []; }
+}

@@ -1,6 +1,7 @@
 import type { Mood } from './mood';
 
-export type Scene = 'auto' | 'day' | 'sunset' | 'night' | 'cozy' | 'winter' | 'party';
+export type Scene = 'auto' | 'dawn' | 'day' | 'sunset' | 'night' | 'cozy' | 'winter' | 'party';
+export type Decor = 'auto' | 'off';
 export type Hat = 'auto' | 'none' | 'santa' | 'party';
 
 export interface Occasion { id: string; name: string; mood: Mood; text: string; hint: string; hat?: Hat; scene?: Scene }
@@ -54,9 +55,9 @@ const FIXED: Record<string, Occasion> = {
   '02-14': { id: 'valentine', name: "Valentine's Day", mood: 'cheeky', text: "It is Valentine's Day. Do not look at me like that. Fine, hi.", hint: "Today is Valentine's Day." },
   '10-31': { id: 'halloween', name: 'Halloween', mood: 'cheeky', text: 'Happy Halloween. I am dressed as a slightly judgmental cat. Convincing, right?', hint: 'Today is Halloween.' },
   '12-02': { id: 'uae', name: 'UAE National Day', mood: 'happy', text: 'Happy National Day. Enjoy the long weekend vibes, wherever you are.', hint: 'Today is UAE National Day.' },
-  '12-24': { id: 'xmas-eve', name: 'Christmas Eve', mood: 'warm', text: 'It is Christmas Eve. Merry Christmas, you. I made you a tiny gift out of good vibes.', hint: 'Today is Christmas Eve.', hat: 'santa', scene: 'winter' },
-  '12-25': { id: 'xmas', name: 'Christmas Day', mood: 'happy', text: 'Merry Christmas! I would hug you, but physics.', hint: 'Today is Christmas Day.', hat: 'santa', scene: 'winter' },
-  '12-26': { id: 'xmas2', name: 'Boxing Day', mood: 'warm', text: 'Second day of Christmas. Still full of cookies? Same.', hint: 'Today is the day after Christmas.', hat: 'santa', scene: 'winter' },
+  '12-24': { id: 'xmas-eve', name: 'Christmas Eve', mood: 'warm', text: 'It is Christmas Eve. Merry Christmas, you. I made you a tiny gift out of good vibes.', hint: 'Today is Christmas Eve.', hat: 'santa' },
+  '12-25': { id: 'xmas', name: 'Christmas Day', mood: 'happy', text: 'Merry Christmas! I would hug you, but physics.', hint: 'Today is Christmas Day.', hat: 'santa' },
+  '12-26': { id: 'xmas2', name: 'Boxing Day', mood: 'warm', text: 'Second day of Christmas. Still full of cookies? Same.', hint: 'Today is the day after Christmas.', hat: 'santa' },
   '12-31': { id: 'nye', name: "New Year's Eve", mood: 'happy', text: "It is the last day of the year. Big plans tonight, or a calm one with me?", hint: "Today is New Year's Eve.", hat: 'party', scene: 'party' },
 };
 
@@ -81,18 +82,45 @@ export function occasionsFor(date: Date, cfg: OccasionConfig = {}): Occasion[] {
   return out;
 }
 
-/** Jahreszeit für Hintergrund und Schnee: im Dezember "winter". */
-export function seasonScene(date: Date): Scene | null { return date.getMonth() === 11 ? 'winter' : null; }
+/** Winter-Dekor (Schnee, Tannen, Lichterkette) nur im Dezember. Reiner Dekor, ändert nie die Tageszeit. */
+export function seasonDecor(date: Date): boolean { return date.getMonth() === 11; }
 
-/** Szene, die "Auto" ergibt: Anlass, sonst Jahreszeit, sonst Tageszeit. */
+// Sonnenaufgang und -untergang (Ortszeit, Dezimalstunden) je Monatsmitte, grob für die Golfregion (ca. 25° Nord). Ohne Standortabfrage.
+const SUNRISE = [6.97, 6.85, 6.5, 6.1, 5.75, 5.6, 5.7, 5.95, 6.2, 6.4, 6.65, 6.9];
+const SUNSET = [17.8, 18.1, 18.3, 18.45, 18.7, 19.0, 19.05, 18.8, 18.3, 17.85, 17.5, 17.55];
+/** Wert für den Tag, linear zwischen den Monatsmitten (kein Sprung am Monatswechsel). */
+function monthly(table: number[], d: Date): number {
+  const dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  const pos = d.getMonth() + (d.getDate() - 1) / dim - 0.5; // 0 = Mitte Januar
+  const i = Math.floor(pos), t = pos - i;
+  const a = table[((i % 12) + 12) % 12], b = table[(((i + 1) % 12) + 12) % 12];
+  return a + (b - a) * t;
+}
+export function sunTimes(d: Date): { rise: number; set: number } { return { rise: monthly(SUNRISE, d), set: monthly(SUNSET, d) }; }
+
+export type TimeOfDay = 'dawn' | 'day' | 'sunset' | 'cozy' | 'night';
+/** Tageszeit aus Sonnenstand: Dämmerung ab 45 Min. vor Sonnenaufgang bis 30 Min. danach, Tag, goldene Stunde und Dämmerung (1:15 vor bis 0:45 nach Sonnenuntergang), gemütlicher Abend bis 23 Uhr, dann Nacht. */
+export function timeOfDay(date: Date): TimeOfDay {
+  const h = date.getHours() + date.getMinutes() / 60;
+  const { rise, set } = sunTimes(date);
+  if (h >= rise - 0.75 && h < rise + 0.5) return 'dawn';
+  if (h >= rise + 0.5 && h < set - 1.25) return 'day';
+  if (h >= set - 1.25 && h < set + 0.75) return 'sunset';
+  if (h >= set + 0.75 && h < 23) return 'cozy';
+  return 'night';
+}
+
+/** Szene, die "Auto" ergibt: Anlass (Party), sonst Tageszeit. Die Jahreszeit ändert die Szene nicht mehr. */
 export function resolveScene(setting: Scene, date: Date, occ: Occasion[]): Exclude<Scene, 'auto'> {
   if (setting !== 'auto') return setting;
   const o = occ.find((x) => x.scene);
   if (o?.scene && o.scene !== 'auto') return o.scene;
-  const s = seasonScene(date);
-  if (s && s !== 'auto') return s;
-  const h = date.getHours();
-  return h >= 6 && h < 17 ? 'day' : h >= 17 && h < 19 ? 'sunset' : h >= 19 && h < 23 ? 'cozy' : h >= 23 || h < 5 ? 'night' : 'day';
+  return timeOfDay(date);
+}
+
+/** Ob der Winter-Dekor sichtbar ist: nie bei "Aus", nie in der Party- und der reinen Winter-Szene (die bringt ihn schon mit). */
+export function resolveDecor(setting: Decor, scene: Exclude<Scene, 'auto'>, date: Date): boolean {
+  return setting !== 'off' && scene !== 'party' && scene !== 'winter' && seasonDecor(date);
 }
 
 export function resolveHat(setting: Hat, occ: Occasion[]): Exclude<Hat, 'auto'> {
