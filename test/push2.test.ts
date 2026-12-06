@@ -15,7 +15,7 @@ describe('Kalender-Absicherung (.ics)', () => {
   });
   it('leer, wenn nichts eingestellt ist; Sonderzeichen werden maskiert', () => {
     expect(icsHasEvents(buildIcs({ now }))).toBe(false);
-    expect(buildIcs({ custom: '04-01 Tea, cake; fun', now })).toContain('SUMMARY:Tea\\, cake\; fun');
+    expect(buildIcs({ custom: '04-01 Tea, cake; fun', now })).toContain('SUMMARY:Tea\\, cake\\; fun');
     expect(buildIcs({ birthday: 'kaputt', workEnd: '99:99', now })).not.toContain('VEVENT');
   });
 });

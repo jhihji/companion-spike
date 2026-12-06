@@ -1,7 +1,7 @@
 import { normalizeMonthDay, parseCustomDates } from './occasions';
 import { parseTimeOfDay } from './reminders';
 
-const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (y: number, m: number, d: number) => `${y}${pad(m)}${pad(d)}`;
 const stamp = (d: Date) => `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}T${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
@@ -27,6 +27,27 @@ export function buildIcs({ birthday = '', custom = '', workEnd = '', now = new D
     L.push('BEGIN:VEVENT', 'UID:workend@mika.local', `DTSTAMP:${stamp(now)}`, `DTSTART:${ymd(start.getFullYear(), start.getMonth() + 1, start.getDate())}T${hh}${mm}00`, `DTEND:${ymd(start.getFullYear(), start.getMonth() + 1, start.getDate())}T${eh}${em}00`, 'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', 'SUMMARY:Closing time', 'TRANSP:TRANSPARENT', ...alarm('TRIGGER:PT0S', 'Closing time. Switch off.'), 'END:VEVENT');
   }
   L.push('END:VCALENDAR');
-  return L.join('\r\n') + '\r\n';
+  return L.map(foldLine).join('\r\n') + '\r\n';
 }
+/** Zeilen über 75 Zeichen werden nach RFC 5545 umgebrochen (Fortsetzung mit Leerzeichen). */
+export function foldLine(line: string): string {
+  if (line.length <= 74) return line;
+  const out: string[] = []; let rest = line;
+  out.push(rest.slice(0, 74)); rest = rest.slice(74);
+  while (rest.length) { out.push(' ' + rest.slice(0, 73)); rest = rest.slice(73); }
+  return out.join('\r\n');
+}
+
+export interface EventInput { title: string; start: Date; durationMin?: number; description?: string; uid: string; now?: Date }
+/** Einzelner Termin mit Erinnerung zur Startzeit, lokal erzeugt (Ortszeit des Geräts), zum Speichern im iPhone-Kalender. */
+export function buildEventIcs({ title, start, durationMin = 30, description = '', uid, now = new Date() }: EventInput): string {
+  const end = new Date(start.getTime() + Math.max(5, durationMin) * 60000);
+  const local = (d: Date) => `${ymd(d.getFullYear(), d.getMonth() + 1, d.getDate())}T${pad(d.getHours())}${pad(d.getMinutes())}00`;
+  const safeUid = uid.replace(/[^A-Za-z0-9-]/g, '').slice(0, 40) || 'event';
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mika//Companion//EN', 'CALSCALE:GREGORIAN', 'BEGIN:VEVENT', `UID:${safeUid}@mika.local`, `DTSTAMP:${stamp(now)}`, `DTSTART:${local(start)}`, `DTEND:${local(end)}`, `SUMMARY:${esc(title.slice(0, 120))}`];
+  if (description) L.push(`DESCRIPTION:${esc(description.slice(0, 500))}`);
+  L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${esc(title.slice(0, 120))}`, 'TRIGGER:PT0S', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR');
+  return L.map(foldLine).join('\r\n') + '\r\n';
+}
+
 export const icsHasEvents = (s: string) => s.includes('BEGIN:VEVENT');

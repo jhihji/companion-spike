@@ -105,3 +105,13 @@ export function importJson(text: string): MemoryData | null {
   const s = o.summary && typeof o.summary.text === 'string' ? { text: o.summary.text.slice(0, MEM.summaryChars), updatedAt: Number(o.summary.updatedAt) || 0 } : null;
   return { v: 1, messages, summary: s, facts, unsummarized: Math.max(0, Math.min(Number(o.unsummarized) || 0, MEM.maxMessages)) };
 }
+
+const NEW_TOPICS = 'Treat every topic as new to you. Never say or imply that you talked about something before, that you know their favourite teams, players, shows or hobbies, or that they told you something, unless it is written in these notes or shown in the chat messages.';
+
+/** Gedächtnis-Text für den Systemprompt mit ausdrücklichem Leerzustand, damit Mika keine Erinnerungen erfindet. */
+export function memoryContext(m: MemoryData, enabled: boolean): string {
+  if (!enabled) return 'Memory notes: memory is switched off, so you know nothing about the user from earlier. ' + NEW_TOPICS;
+  const block = memoryBlock(m);
+  if (!block) return 'Memory notes: nothing saved yet (no stored facts, no summary). You know nothing about the user from earlier. ' + NEW_TOPICS;
+  return block + '\nOnly what is written above counts as memory. For any other topic, treat it as new. ' + NEW_TOPICS.split('. ')[1];
+}

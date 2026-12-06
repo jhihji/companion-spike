@@ -9,7 +9,7 @@ import { LIGHTS } from './avatar/scenes';
 import { Stage } from './ui/stage';
 import { needsLowMode } from './core/perf';
 import { MUST_BE_TAPPABLE, findBlocked } from './ui/guard';
-import { addExchange, applyConsolidation, clearMessages, clearSummary, confirmFact, consolidationMessages, emptyMemory, exportJson, importJson, memoryBlock, needsConsolidation, pendingCount, recentHistory, removeFact, type MemoryData } from './core/memory';
+import { addExchange, applyConsolidation, clearMessages, clearSummary, confirmFact, consolidationMessages, emptyMemory, exportJson, importJson, memoryContext, needsConsolidation, pendingCount, recentHistory, removeFact, type MemoryData } from './core/memory';
 import { loadMemory, saveMemory } from './store/memoryStore';
 import { parseMoodTag, type Mood } from './core/mood';
 import { ChatError, streamChat } from './net/client';
@@ -19,7 +19,12 @@ import { OUTFITS, OUTFIT_LABEL, outfitHint, pickOutfit, wantedOutfit, type Outfi
 import { shrinkModel } from './avatar/shrink';
 import { deviceTz, disablePush, enablePush, pushState, syncPush, testPush, type PushState } from './platform/push';
 import { buildIcs, icsHasEvents } from './core/ics';
-import { detectLive, diagnoseLive, resolveLive } from './platform/live';
+import { detectLive, diagnoseLive, resolveLiveFull } from './platform/live';
+import { dropRefusals, liveFixedReply, withLiveData, type LiveMemo } from './core/live';
+import { detectAction, hasToolTag, parseToolTag, stripToolTags, toolPrompt, type ActionMemo } from './core/actions';
+import { parseWikiList } from './core/wiki';
+import { Tools } from './ui/tools';
+import { APP_VERSION } from './version';
 import type { PushPrefs } from './core/pushplan';
 import type { GestureName } from './avatar/gestures';
 import { Listener } from './voice/listener';
@@ -100,6 +105,11 @@ async function demoStream(onSentence: (s: string) => void, signal: AbortSignal) 
   }
 }
 
+const LIVE_FAILED_TEXT = 'Live data: the lookup service did not answer just now. Say lightly that the weather or rate service did not respond and offer to try again in a moment.';
+let liveMemo: LiveMemo | null = null;
+let actionMemo: ActionMemo | null = null;
+const tools = new Tools({ awake: () => settings.timerAwake, announce: (t) => { replyEl.textContent = t; tools.showBanner(t); try { const v = currentVoice(); v.begin(); v.say(t); v.finish?.(); player.setMood('happy'); } catch { /* ignorieren */ } } });
+void tools.init();
 async function send(text: string, viaSpeech = false) {
   text = text.trim();
   if (!text) return;
@@ -107,7 +117,8 @@ async function send(text: string, viaSpeech = false) {
   const active = currentVoice();
   const my = ++turn;
   const ac = new AbortController(); abort = ac;
-  youEl.textContent = text; replyEl.textContent = ''; markSeen();
+  youEl.textContent = text; replyEl.textContent = ''; markSeen(); tools.clearActions();
+  const act = detectAction(text, new Date(), actionMemo);
   player.setMood('thinking'); setChip('Thinking…');
   const brief = active === neural && neural.rtf > 0.8;
   active.begin();
@@ -116,7 +127,11 @@ async function send(text: string, viaSpeech = false) {
   speaker.onFirstAudio = () => { tAudio = performance.now(); };
   let mRec: Record<string, number | string> | null = null;
   neural.onFirstAudio = () => { tAudio = performance.now(); if (mRec) mRec.sendToVoiceMs = Math.round(tAudio - tSend); };
-  const onSentence = (raw: string) => {
+  let lookupRaw: string | null = null, allowTag = false;
+  const onSentence = (raw0: string) => {
+    let raw = raw0;
+    if (hasToolTag(raw)) { if (allowTag) { lookupRaw ??= raw; return; } raw = stripToolTags(raw); if (!raw) return; }
+    if (lookupRaw !== null) { lookupRaw += ' ' + raw; return; }
     let s = raw;
     if (first) { first = false; const p = parseMoodTag(raw); s = p.text; if (p.mood) { player.setMood(p.mood as Mood); moodTag = p.mood; } else player.setMood('neutral'); }
     shown = (shown + ' ' + s).trim();
@@ -124,10 +139,38 @@ async function send(text: string, viaSpeech = false) {
     active.say(s);
   };
   try {
-    if (settings.workerUrl && !navigator.onLine) { replyEl.textContent = 'You are offline. I cannot think without a connection.'; player.setMood('neutral'); return; }
+    if (!act && settings.workerUrl && !navigator.onLine) { replyEl.textContent = 'You are offline. I cannot think without a connection.'; player.setMood('neutral'); return; }
     let timings: { firstSentenceAt?: number; sentAt: number } = { sentAt: tSend };
-    if (settings.workerUrl) { const intent = detectLive(text, new Date()); let liveCtx = ''; if (intent) { setChip(intent.kind === 'weather' ? 'Checking the weather…' : intent.kind === 'rate' ? 'Checking the rate…' : 'Thinking…'); liveCtx = await resolveLive(intent, settings.liveData); if (my !== turn || ac.signal.aborted) return; setChip('Thinking…'); }
-      const msgs = buildMessages(recentHistory(mem), text, 12, settings.useMemory ? memoryBlock(mem) : '', brief, liveCtx ? chatContext() + '\n\n' + liveCtx : chatContext()); recordUsage(msgs.reduce((a, m) => a + m.content.length, 0), 0); timings = await streamChat(settings.workerUrl, msgs, onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200); recordUsage(0, shown.length, false); }
+    if (act) { actionMemo = null; const r = tools.execute(act); if (r.memo) actionMemo = { ...r.memo, at: Date.now() }; onSentence(r.reply); }
+    else if (settings.workerUrl) { const prevMemo = liveMemo; const intent = detectLive(text, new Date(), liveMemo); let liveCtx = ''; if (intent) { setChip(intent.kind === 'weather' ? 'Checking the weather…' : intent.kind === 'rate' ? 'Checking the rate…' : 'Thinking…'); const r = await resolveLiveFull(intent, settings.liveData); liveCtx = r.ctx; if (my !== turn || ac.signal.aborted) return; setChip('Thinking…'); liveMemo = intent.kind !== 'weather' ? null : (intent.candidates && !r.ctx ? prevMemo : { place: r.place ?? intent.place, days: intent.days, at: Date.now() }); }
+      const fixed = liveFixedReply(liveCtx);
+      if (fixed) onSentence(fixed);
+      else {
+        const hasData = liveCtx.startsWith('Live data (');
+        const tool = !hasData;
+        const hist = settings.liveData ? dropRefusals(recentHistory(mem)) : recentHistory(mem);
+        const wctx = tools.wikiContext(text);
+        const ctx0 = [chatContext(), hasData ? liveCtx : tool ? toolPrompt(settings.liveData) : '', wctx].filter(Boolean).join('\n\n');
+        const msgs = buildMessages(hasData ? hist.slice(-4) : hist, hasData ? withLiveData(text, liveCtx) : text, 12, memoryContext(mem, settings.useMemory), brief, ctx0);
+        allowTag = tool;
+        recordUsage(msgs.reduce((a, m) => a + m.content.length, 0), 0); timings = await streamChat(settings.workerUrl, msgs, onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200); recordUsage(0, shown.length, false);
+        if (lookupRaw !== null && my === turn && !ac.signal.aborted) {
+          const call = parseToolTag(lookupRaw, new Date()); lookupRaw = null; allowTag = false;
+          if (call?.type === 'action') { const r = tools.execute(call.action); if (r.memo) actionMemo = { ...r.memo, at: Date.now() }; onSentence(r.reply); } else {
+          const tagIntent = call?.type === 'lookup' ? call.intent : null;
+          const r2 = tagIntent ? (setChip(tagIntent.kind === 'weather' ? 'Checking the weather…' : 'Checking the rate…'), await resolveLiveFull(tagIntent, true)) : { ctx: LIVE_FAILED_TEXT, place: null };
+          if (my !== turn || ac.signal.aborted) return;
+          if (tagIntent) liveMemo = tagIntent.kind === 'weather' ? { place: r2.place ?? tagIntent.place, days: tagIntent.days, at: Date.now() } : null;
+          setChip('Thinking…');
+          const fx = liveFixedReply(r2.ctx);
+          if (fx || !r2.ctx.startsWith('Live data (')) onSentence(fx ?? '[mood:neutral] Sorry, I could not look that up just now.');
+          else {
+            const msgs2 = buildMessages(hist.slice(-2), withLiveData(text, r2.ctx), 12, memoryContext(mem, settings.useMemory), brief, chatContext() + '\n\n' + r2.ctx);
+            recordUsage(msgs2.reduce((a, m) => a + m.content.length, 0), 0); timings = await streamChat(settings.workerUrl, msgs2, onSentence, ac.signal, fetch, () => performance.now(), brief ? 110 : 200); recordUsage(0, shown.length, false);
+          }
+          }
+        }
+      } }
     else await demoStream(onSentence, ac.signal);
     active.finish?.();
     if (my !== turn) return;
@@ -474,7 +517,7 @@ $('m-sum-del').addEventListener('click', () => { mem = clearSummary(mem); persis
 $('m-export').addEventListener('click', async () => {
   const pass = ($('m-pass') as HTMLInputElement).value;
   if (pass && pass.length < MIN_PASSWORD) { $('m-msg').textContent = `Use at least ${MIN_PASSWORD} characters for the password, or leave it empty.`; return; }
-  let text = exportJson(mem);
+  let text = JSON.stringify({ ...(JSON.parse(exportJson(mem)) as object), wiki: tools.wikiList() }, null, 1);
   try {
     if (pass) {
       text = await encryptText(text, pass);
@@ -500,7 +543,7 @@ $('m-import').addEventListener('change', async (e) => {
   }
   const m = importJson(text);
   $('m-msg').textContent = m ? 'Imported.' : 'That file is not a valid memory export.';
-  if (m) { mem = m; persistMemory(); renderMemory(); }
+  if (m) { mem = m; persistMemory(); renderMemory(); try { const w = parseWikiList((JSON.parse(text) as { wiki?: unknown }).wiki); if (w.length) tools.mergeImported(w); } catch { /* kein Wiki enthalten */ } }
   input.value = '';
 });
 $('m-wipe').addEventListener('click', () => { if ($('m-wipe').dataset.armed !== '1') { $('m-wipe').dataset.armed = '1'; $('m-wipe').textContent = 'Tap again to delete everything'; setTimeout(() => { $('m-wipe').dataset.armed = ''; $('m-wipe').textContent = 'Delete all memory'; }, 4000); return; } mem = emptyMemory(); persistMemory(); renderMemory(); $('m-wipe').dataset.armed = ''; $('m-wipe').textContent = 'Delete all memory'; });
@@ -508,6 +551,8 @@ $('m-wipe').addEventListener('click', () => { if ($('m-wipe').dataset.armed !== 
 // ---- Benachrichtigungen (Push) und Kalender-Absicherung
 const pStatus = $('push-status'), pOn = $('push-on') as HTMLButtonElement, pOff = $('push-off') as HTMLButtonElement, pTest = $('push-test') as HTMLButtonElement;
 const liveOn = $('live-on') as HTMLInputElement;
+$('app-version').textContent = 'Stufe ' + APP_VERSION;
+const awakeOn = $('timer-awake') as HTMLInputElement; awakeOn.checked = settings.timerAwake; awakeOn.addEventListener('change', () => { settings.timerAwake = awakeOn.checked; persist(); });
 liveOn.addEventListener('change', () => { settings.liveData = liveOn.checked; persist(); });
 $('live-test').addEventListener('click', async () => { const el = $('live-status'); el.textContent = 'Testing…'; el.textContent = await diagnoseLive(); });
 const pWe = $('push-workend') as HTMLInputElement, pOcc = $('push-occ') as HTMLInputElement;

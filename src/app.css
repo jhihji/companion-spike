@@ -77,3 +77,18 @@ dialog .row{align-items:center}
 .ui-safe #top,.ui-safe #bar,.ui-safe #sub{z-index:50}
 dialog h3{font-size:.95rem;font-weight:500;margin:1rem 0 .2rem;color:var(--mut)}
 dialog .pair{display:flex;gap:.5rem}dialog .pair select{flex:1;min-width:0}
+
+/* Stufe 6: Timer, Aktionen, Wiki */
+#timers{position:absolute;z-index:10;top:calc(max(.9rem,env(safe-area-inset-top)) + 54px);left:1rem;right:1rem;display:flex;gap:.5rem;flex-wrap:wrap;pointer-events:none}
+#timers .pill{pointer-events:auto;display:inline-flex;align-items:center;gap:.35rem;background:var(--glass);border-radius:999px;padding:.2rem .3rem .2rem .85rem;font-size:.85rem;font-variant-numeric:tabular-nums}
+#timers .pill button{width:32px;height:32px;border-radius:50%;color:var(--mut);font-size:1.1rem;line-height:1}
+#actions{display:flex;justify-content:center;gap:.5rem;flex-wrap:wrap;margin-top:.4rem}
+#actions:empty{display:none}
+#actions button{pointer-events:auto;min-height:44px;border-radius:999px;padding:.6rem 1.2rem;font-size:.9rem;text-shadow:none}
+#actions button.cta{background:var(--acc);color:#0f1115;font-weight:500}
+#actions button.soft{background:var(--glass);color:var(--fg)}
+#w-q{width:100%;box-sizing:border-box;margin:.4rem 0 .6rem}
+button.wrow{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem;width:100%;text-align:left;background:transparent;border-radius:.7rem;padding:.55rem .4rem}
+button.wrow small{color:var(--mut);font-size:.78rem;font-weight:400}
+ul.mem li:has(.wrow){display:block}
+#w-edit-view textarea{resize:vertical}

@@ -1,3 +1,4 @@
+import { APP_VERSION } from '../version';
 import { DailyForecast, LIVE_FAILED, LIVE_OFF, NEEDS_CURRENCY, NEEDS_PLACE, NOT_FOUND, NO_PAIR, UNSUPPORTED_LIVE, detectLive, formatRate, formatWeather, type LiveIntent } from '../core/live';
 
 type F = (url: string, init?: RequestInit) => Promise<Response>;
@@ -51,8 +52,15 @@ export async function geocode(place: string, f: F, ms = 8000): Promise<GeoHit | 
   return null;
 }
 
-export async function fetchWeather(place: string, days: number[], f: F, ms = 8000): Promise<string> {
-  const hit = await geocode(place, f, ms);
+/** Nur größere Orte (Einwohnerzahl), damit zufällige Wörter nicht als Ort durchgehen. */
+export async function geocodeBig(name: string, f: F, ms = 8000): Promise<GeoHit | null> {
+  const j = (await getJson(f, `${GEO}?name=${encodeURIComponent(name)}&count=5&language=en&format=json`, ms)) as { results?: (GeoHit & { population?: number })[] };
+  const big = (j.results ?? []).filter((r) => (r.population ?? 0) >= 50_000).sort((a, b) => (b.population ?? 0) - (a.population ?? 0));
+  return big[0] ?? null;
+}
+
+export async function fetchWeather(place: string, days: number[], f: F, ms = 8000, known?: GeoHit | null): Promise<string> {
+  const hit = known ?? (await geocode(place, f, ms));
   if (!hit) return NOT_FOUND(place);
   const url = `${FORECAST}?latitude=${hit.latitude}&longitude=${hit.longitude}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&timezone=auto&forecast_days=8`;
   const j = (await getJson(f, url, ms)) as { daily?: DailyForecast };
@@ -79,23 +87,37 @@ export async function fetchRate(from: string, to: string, f: F, ms = 8000): Prom
   return null;
 }
 
-/** Löst eine erkannte Absicht in einen Kontextblock für Mika auf. Wirft nie. */
-export async function resolveLive(intent: LiveIntent, enabled: boolean, f: F = (u, i) => fetch(u, i)): Promise<string> {
-  if (!enabled) return LIVE_OFF;
+/** Löst eine erkannte Absicht in einen Kontextblock auf; place nennt den tatsächlich verwendeten Ort. Wirft nie. */
+export async function resolveLiveFull(intent: LiveIntent, enabled: boolean, f: F = (u, i) => fetch(u, i)): Promise<{ ctx: string; place: string | null }> {
+  const soft = intent.kind === 'weather' && !intent.place && !!intent.candidates?.length;
+  if (!enabled) return { ctx: soft && !intent.strict ? '' : LIVE_OFF, place: null };
   try {
-    if (intent.kind === 'unsupported') return UNSUPPORTED_LIVE;
-    if (intent.kind === 'weather') return intent.place ? await fetchWeather(intent.place, intent.days, f) : NEEDS_PLACE;
-    if (!intent.from || !intent.to) return NEEDS_CURRENCY;
+    if (intent.kind === 'unsupported') return { ctx: UNSUPPORTED_LIVE, place: null };
+    if (intent.kind === 'weather') {
+      if (intent.place) return { ctx: await fetchWeather(intent.place, intent.days, f), place: intent.place };
+      if (soft) {
+        for (const c of intent.candidates ?? []) {
+          let hit: GeoHit | null = null;
+          try { hit = await geocodeBig(c, f); } catch { /* nächster Kandidat */ }
+          if (hit) return { ctx: await fetchWeather(hit.name, intent.days, f, 8000, hit), place: hit.name };
+        }
+        return { ctx: intent.strict ? NEEDS_PLACE : '', place: null };
+      }
+      return { ctx: NEEDS_PLACE, place: null };
+    }
+    if (!intent.from || !intent.to) return { ctx: NEEDS_CURRENCY, place: null };
     const r = await fetchRate(intent.from, intent.to, f);
-    return r ? formatRate(intent.amount, intent.from, intent.to, r.rate, r.date, r.source) : NO_PAIR;
-  } catch { return LIVE_FAILED; }
+    return { ctx: r ? formatRate(intent.amount, intent.from, intent.to, r.rate, r.date, r.source) : NO_PAIR, place: null };
+  } catch { return { ctx: LIVE_FAILED, place: null }; }
 }
+
+export async function resolveLive(intent: LiveIntent, enabled: boolean, f: F = (u, i) => fetch(u, i)): Promise<string> { return (await resolveLiveFull(intent, enabled, f)).ctx; }
 
 export { detectLive };
 
 /** Selbsttest für die Einstellungen: ein Wetter- und ein Kursabruf, mit dem Schritt, der scheitert. */
 export async function diagnoseLive(f: F = (u, i) => fetch(u, i)): Promise<string> {
-  const out: string[] = [];
+  const out: string[] = [`Stufe ${APP_VERSION}:`];
   lastLiveError = '';
   try { const w = await fetchWeather('Hamburg', [0], f); out.push(w.startsWith('Live data (weather') ? 'Weather: works.' : 'Weather: no data (' + (lastLiveError || w.slice(0, 60)) + ').'); }
   catch { out.push('Weather: failed at ' + lastLiveError + '.'); }
