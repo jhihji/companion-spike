@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mika</title>
-  <script type="module" crossorigin src="./assets/main-CoCEJwam.js"></script>
+  <script type="module" crossorigin src="./assets/main-abYwm9-N.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-P2Xu9kJm.js">
   <link rel="modulepreload" crossorigin href="./assets/preload-helper-DUTjbZNf.js">
   <link rel="modulepreload" crossorigin href="./assets/env-wEyYh7Mm.js">
@@ -72,6 +72,10 @@
         <h3>Timers</h3>
         <label class="inline"><input id="timer-awake" type="checkbox" /> Keep the screen on while a timer runs</label>
         <p class="hint">A web app on iPhone can be paused in the background, so a timer may ring late. When you come back, I tell you how long ago it ended.</p>
+        <h3>Calendar</h3>
+        <label class="inline"><input id="cal-shortcut" type="checkbox" /> Add appointments through an iOS Shortcut</label>
+        <label>Shortcut name <input id="cal-shortcut-name" type="text" maxlength="60" autocomplete="off" autocapitalize="off" /></label>
+        <p class="hint">Needs the one-time “Mika Termin” Shortcut (see the guide). Turn this on only after you created it. Off: Mika offers a calendar file (.ics) instead. Details go only from this app to the Shortcuts app on this phone.</p>
         <h3>Live data</h3>
         <label class="inline"><input id="live-on" type="checkbox" /> Let Mika check weather and exchange rates</label>
         <p class="hint">When you ask about the weather or a currency, only the place name or the currency codes are sent, straight from this phone to Open-Meteo and Frankfurter (ECB rates). Your chat text and memory never leave the chat. Off by default. Weather data by Open-Meteo.com.</p>
