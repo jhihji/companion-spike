@@ -89,7 +89,7 @@ describe('Abruf (simuliert)', () => {
   });
   it('Ort nicht gefunden, Dienst down, Schalter aus, kein Ort, keine Währung', async () => {
     expect(await resolveLive({ kind: 'weather', place: 'Zzzz', days: [0], asked: '' }, true, async () => json({ results: [] }))).toContain('nothing was found');
-    expect(await resolveLive({ kind: 'weather', place: 'Oslo', days: [0], asked: '' }, true, async () => { throw new Error('offline'); })).toContain('lookup failed');
+    expect(await resolveLive({ kind: 'weather', place: 'Oslo', days: [0], asked: '' }, true, async () => { throw new Error('offline'); })).toContain('did not answer');
     expect(await resolveLive({ kind: 'weather', place: 'Oslo', days: [0], asked: '' }, false, async () => { throw new Error('nie aufgerufen'); })).toBe(LIVE_OFF);
     expect(await resolveLive({ kind: 'weather', place: null, days: [0], asked: '' }, true)).toContain('did not say where');
     expect(await resolveLive({ kind: 'rate', from: 'EUR', to: null, amount: 1 }, true)).toContain('which currency');
@@ -114,5 +114,21 @@ describe('Persona', () => {
     const m = buildMessages([], 'weather?', 12, 'M'.repeat(5000), false, 'Context: x\n\nLive data: ' + 'y'.repeat(400));
     expect(m[0].content).toContain('Live data: yyyy'); expect(m[0].content.length).toBeLessThanOrEqual(3900);
     expect(buildMessages([], 'hi')[0].content.length).toBeLessThanOrEqual(3900);
+  });
+});
+
+describe('Diagnose und Ausfallsicherheit', () => {
+  it('weiter mit dem nächsten Ortsnamen, wenn der erste Abruf scheitert', async () => {
+    let n = 0;
+    const f = async (u: string) => { n++; if (u.includes('Hamburg%20Germany')) throw new Error('HTTP 400'); return json({ results: [{ name: 'Hamburg', latitude: 53.5, longitude: 10, country: 'Germany' }] }); };
+    expect((await geocode('Hamburg Germany', f))?.name).toBe('Hamburg'); expect(n).toBe(2);
+    await expect(geocode('Hamburg', async () => { throw new Error('offline'); })).rejects.toThrow();
+  });
+  it('Diagnose nennt den scheiternden Schritt', async () => {
+    const { diagnoseLive } = await import('../src/platform/live');
+    const bad = await diagnoseLive(async (u) => { if (u.includes('geocoding')) throw new TypeError('Load failed'); return json({ date: 'd', rates: { EUR: 0.9 } }); });
+    expect(bad).toContain('Weather: failed at place search: Load failed'); expect(bad).toContain('Exchange rate: works');
+    const good = await diagnoseLive(async (u) => (u.includes('geocoding') ? json({ results: [{ name: 'Hamburg', latitude: 1, longitude: 1 }] }) : u.includes('open-meteo') ? json({ daily: { time: ['2026-12-06'], weather_code: [3], temperature_2m_max: [1], temperature_2m_min: [0] } }) : json({ date: 'd', rates: { EUR: 0.9 } })));
+    expect(good).toBe('Weather: works. Exchange rate: works.');
   });
 });

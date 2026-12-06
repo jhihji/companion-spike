@@ -6,9 +6,14 @@ const FORECAST = 'https://api.open-meteo.com/v1/forecast';
 const FX_V1 = 'https://api.frankfurter.dev/v1/latest';
 const FX_V2 = 'https://api.frankfurter.dev/v2/rates';
 
+/** Letzter Fehler eines Abrufs (Schritt und Meldung), für die Diagnose in den Einstellungen. */
+export let lastLiveError = '';
+const stepOf = (url: string): string => (url.includes('geocoding') ? 'place search' : url.includes('open-meteo') ? 'forecast' : 'exchange rate');
+
 async function getJson(f: F, url: string, ms: number): Promise<unknown> {
   const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms);
-  try { const r = await f(url, { signal: ac.signal }); if (!r.ok) throw new Error(String(r.status)); return await r.json(); }
+  try { const r = await f(url, { signal: ac.signal }); if (!r.ok) throw new Error('HTTP ' + r.status); return await r.json(); }
+  catch (e) { const m = e instanceof Error ? (e.name === 'AbortError' ? 'timeout' : e.message) : String(e); lastLiveError = `${stepOf(url)}: ${m}`; throw e; }
   finally { clearTimeout(t); }
 }
 
@@ -32,16 +37,21 @@ export function pickPlace(results: GeoHit[], hint: string[]): GeoHit | null {
   return m ?? results[0];
 }
 
-export async function geocode(place: string, f: F, ms = 5000): Promise<GeoHit | null> {
+export async function geocode(place: string, f: F, ms = 8000): Promise<GeoHit | null> {
+  let failed: unknown = null, answered = false;
   for (const c of placeCandidates(place)) {
-    const j = (await getJson(f, `${GEO}?name=${encodeURIComponent(c.name)}&count=5&language=en&format=json`, ms)) as { results?: GeoHit[] };
-    const hit = pickPlace(j.results ?? [], c.hint);
-    if (hit) return hit;
+    try {
+      const j = (await getJson(f, `${GEO}?name=${encodeURIComponent(c.name)}&count=5&language=en&format=json`, ms)) as { results?: GeoHit[] };
+      answered = true;
+      const hit = pickPlace(j.results ?? [], c.hint);
+      if (hit) return hit;
+    } catch (e) { failed = e; }
   }
+  if (!answered && failed) throw failed;
   return null;
 }
 
-export async function fetchWeather(place: string, days: number[], f: F, ms = 5000): Promise<string> {
+export async function fetchWeather(place: string, days: number[], f: F, ms = 8000): Promise<string> {
   const hit = await geocode(place, f, ms);
   if (!hit) return NOT_FOUND(place);
   const url = `${FORECAST}?latitude=${hit.latitude}&longitude=${hit.longitude}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max&timezone=auto&forecast_days=8`;
@@ -55,7 +65,7 @@ interface Rate { rate: number; date: string; source: string }
 
 function num(x: unknown): number | null { return typeof x === 'number' && Number.isFinite(x) && x > 0 ? x : null; }
 
-export async function fetchRate(from: string, to: string, f: F, ms = 5000): Promise<Rate | null> {
+export async function fetchRate(from: string, to: string, f: F, ms = 8000): Promise<Rate | null> {
   if (from === to) return { rate: 1, date: new Date().toISOString().slice(0, 10), source: 'same currency' };
   try {
     const j = (await getJson(f, `${FX_V1}?base=${from}&symbols=${to}`, ms)) as { rates?: Record<string, number>; date?: string };
@@ -82,3 +92,15 @@ export async function resolveLive(intent: LiveIntent, enabled: boolean, f: F = (
 }
 
 export { detectLive };
+
+/** Selbsttest für die Einstellungen: ein Wetter- und ein Kursabruf, mit dem Schritt, der scheitert. */
+export async function diagnoseLive(f: F = (u, i) => fetch(u, i)): Promise<string> {
+  const out: string[] = [];
+  lastLiveError = '';
+  try { const w = await fetchWeather('Hamburg', [0], f); out.push(w.startsWith('Live data (weather') ? 'Weather: works.' : 'Weather: no data (' + (lastLiveError || w.slice(0, 60)) + ').'); }
+  catch { out.push('Weather: failed at ' + lastLiveError + '.'); }
+  lastLiveError = '';
+  try { const r = await fetchRate('USD', 'EUR', f); out.push(r ? 'Exchange rate: works.' : 'Exchange rate: no data.'); }
+  catch { out.push('Exchange rate: failed at ' + lastLiveError + '.'); }
+  return out.join(' ');
+}

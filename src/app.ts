@@ -19,7 +19,7 @@ import { OUTFITS, OUTFIT_LABEL, outfitHint, pickOutfit, wantedOutfit, type Outfi
 import { shrinkModel } from './avatar/shrink';
 import { deviceTz, disablePush, enablePush, pushState, syncPush, testPush, type PushState } from './platform/push';
 import { buildIcs, icsHasEvents } from './core/ics';
-import { detectLive, resolveLive } from './platform/live';
+import { detectLive, diagnoseLive, resolveLive } from './platform/live';
 import type { PushPrefs } from './core/pushplan';
 import type { GestureName } from './avatar/gestures';
 import { Listener } from './voice/listener';
@@ -509,6 +509,7 @@ $('m-wipe').addEventListener('click', () => { if ($('m-wipe').dataset.armed !== 
 const pStatus = $('push-status'), pOn = $('push-on') as HTMLButtonElement, pOff = $('push-off') as HTMLButtonElement, pTest = $('push-test') as HTMLButtonElement;
 const liveOn = $('live-on') as HTMLInputElement;
 liveOn.addEventListener('change', () => { settings.liveData = liveOn.checked; persist(); });
+$('live-test').addEventListener('click', async () => { const el = $('live-status'); el.textContent = 'Testing…'; el.textContent = await diagnoseLive(); });
 const pWe = $('push-workend') as HTMLInputElement, pOcc = $('push-occ') as HTMLInputElement;
 const PUSH_TEXT: Record<PushState, string> = {
   unsupported: 'This browser cannot receive push notifications. The calendar backup below still works.',

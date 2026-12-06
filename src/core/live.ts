@@ -177,7 +177,7 @@ export function formatRate(amount: number, from: string, to: string, rate: numbe
 export const NEEDS_PLACE = 'Live data: the person asked about the weather but did not say where. Ask which city they mean, in one short question.';
 export const NEEDS_CURRENCY = 'Live data: the person asked about an exchange rate but did not say which two currencies. Ask which currency they mean, in one short question.';
 export const LIVE_OFF = 'Live data: the person asked for something current, but live lookups are switched off. Say you cannot look it up right now and that they can switch on "Live data" in Settings if they want you to check weather and exchange rates. Do not guess numbers.';
-export const LIVE_FAILED = 'Live data: the lookup failed (no connection or the service did not answer). Say lightly that you could not check it right now. Do not guess numbers.';
+export const LIVE_FAILED = 'Live data: the lookup service did not answer just now. Say lightly that the weather or rate service did not respond and offer to try again in a moment. Do not say you have no internet in general, and do not guess numbers.';
 export const NOT_FOUND = (what: string) => `Live data: nothing was found for "${what.replace(/["\n]/g, ' ').slice(0, 60)}". Say you could not find that place and ask them to name a nearby bigger city.`;
 export const NO_PAIR = 'Live data: no rate is available for that currency pair. Say you cannot look that one up.';
 export const UNSUPPORTED_LIVE = 'Live data: the person asks for live information such as news, prices or scores, which you cannot look up. Say so briefly in your own words, and offer what you do know without pretending it is current.';
