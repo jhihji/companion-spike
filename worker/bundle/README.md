@@ -1,0 +1,1 @@
+This folder contains the built output assets for the worker "companion-proxy" generated at 2026-12-06T07:35:57.435Z.

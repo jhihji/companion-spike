@@ -203,7 +203,7 @@ describe('Lockere Erkennung mit Ortssuche (Deutsch, klein geschrieben, ohne Prä
   });
 });
 
-describe('Version', () => { it('wird angezeigt', async () => { const { APP_VERSION } = await import('../src/version'); expect(APP_VERSION).toBe('6'); }); });
+describe('Version', () => { it('wird angezeigt', async () => { const { APP_VERSION } = await import('../src/version'); expect(APP_VERSION).toBe('8'); }); });
 describe('Groß-/Kleinschreibung egal', () => {
   const memo = { place: 'Hamburg', days: [4], at: SUN.getTime() - 30_000 };
   it('automatisch großgeschriebene Eingaben werden genauso erkannt', () => {

@@ -125,3 +125,15 @@ describe('Timer abbrechen nach Name', () => {
     expect(detectAction('stoppe den Nudel Timer', now)).toEqual({ kind: 'timer-cancel', name: 'Nudel' });
   });
 });
+
+describe('Zweck ohne „to“ und Doppelpunkt nach der Uhrzeit', () => {
+  const now = new Date(2026, 11, 6, 16, 30);
+  const r = (t: string) => { const a = detectAction(t, now); return a && a.kind === 'remind' ? { title: a.title, hadTime: a.hadTime } : a; };
+  it('übernimmt den Rest als Titel', () => {
+    expect(r('remind me tomorrow at 9: test')).toEqual({ title: 'test', hadTime: true });
+    expect(r('remind me tomorrow 9am dentist')).toEqual({ title: 'dentist', hadTime: true });
+    expect(r('remind me tomorrow at 9 to test')).toEqual({ title: 'test', hadTime: true });
+    expect(r('set a reminder for tomorrow at 9')).toEqual({ title: 'Reminder', hadTime: true });
+    expect(r('remind me tomorrow at 9')).toEqual({ title: 'Reminder', hadTime: true });
+  });
+});

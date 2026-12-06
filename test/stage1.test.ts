@@ -311,10 +311,10 @@ describe('Anlässe', () => {
     expect(occasionsFor(d(2026, 12, 20), { firstSeen: first }).some((o) => o.id.startsWith('days-'))).toBe(false);
   });
   it('Islamischer Kalender liefert Zahlen oder null, nie einen Fehler', () => { const r = islamicDate(d(2027, 3, 10)); expect(r === null || (r.month >= 1 && r.month <= 12)).toBe(true); });
-  it('Szene und Mütze: Auto folgt Anlass, Jahreszeit, Tageszeit; manuell gewinnt', () => {
+  it('Szene und Mütze: Auto folgt Anlass (Party), sonst Tageszeit, nie der Jahreszeit; manuell gewinnt', () => {
     const xm = occasionsFor(d(2026, 12, 24));
     expect(resolveHat('auto', xm)).toBe('santa'); expect(resolveHat('party', xm)).toBe('party'); expect(resolveHat('auto', [])).toBe('none');
-    expect(resolveScene('auto', d(2026, 12, 24), xm)).toBe('winter'); expect(resolveScene('auto', d(2026, 12, 10), [])).toBe('winter');
+    expect(resolveScene('auto', d(2026, 12, 24, 13), xm)).toBe('day'); expect(resolveScene('auto', d(2026, 12, 10, 13), [])).toBe('day');
     expect(resolveScene('auto', d(2026, 6, 10, 13), [])).toBe('day'); expect(resolveScene('auto', d(2026, 6, 10, 18), [])).toBe('sunset'); expect(resolveScene('auto', d(2026, 6, 10, 23), [])).toBe('night');
     expect(resolveScene('cozy', d(2026, 12, 24), xm)).toBe('cozy');
   });
