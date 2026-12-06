@@ -40,6 +40,12 @@ Fallback ohne Push: Einstellungen → "Add dates to Calendar (.ics)".
 ## Live-Daten (Stufe 5, optional, Schalter in den Einstellungen, standardmäßig aus)
 Mika erkennt lokal Wetter- und Wechselkursfragen. Nur Ortsname (Open-Meteo) bzw. Währungscodes (Frankfurter, EZB-Referenzkurse) gehen direkt vom Gerät an diese Dienste; Chattext und Gedächtnis nie. Kein Worker-Update nötig. Code: `src/core/live.ts` (Erkennung, Texte), `src/platform/live.ts` (Abrufe). Nachrichten, Kurse und Suche bleiben bewusst nicht verfügbar; Mika sagt das ehrlich.
 
+## Wiki, Timer und Kalendertermine (Stufe 6)
+- **Wiki**: eigene Notizen mit Titel, Kategorie und Text, nur auf dem Gerät (IndexedDB, Schlüssel `wiki`), getrennt vom Gedächtnis. Anlegen per Zuruf („note down …“, „add milk to my shopping list“) oder in Einstellungen → Wiki. Passt eine Notiz zur Frage, wird ihr Text wie das Gedächtnis als Kontext an das Sprachmodell geschickt. Export und Import enthalten das Wiki (beim Import werden nur neue Einträge ergänzt).
+- **Timer**: „set a timer for 10 minutes for pasta“. Laufende Timer erscheinen oben, bleiben nach Neustart erhalten, der Bildschirm bleibt wach (abschaltbar). iOS kann Web-Apps im Hintergrund anhalten, dann meldet Mika beim Zurückkommen, wie lange der Timer her ist.
+- **Termine**: „remind me on Friday at 6pm to call mom“ erzeugt eine gültige `.ics` (lokale Zeit, Erinnerung zur Startzeit). Der Button „Add to Calendar“ öffnet das Teilen-Blatt oder lädt die Datei. Nichts liegt auf einem Server.
+- Aktionen laufen über feste Regeln (zuverlässig, ohne Modellaufruf) und zusätzlich über Modell-Tags `[timer: …]`, `[remind: …]`, `[note: …]`.
+
 ## Entwickeln
 ```
 npm install
