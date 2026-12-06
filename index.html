@@ -67,6 +67,16 @@
         <h3>Timers</h3>
         <label class="inline"><input id="timer-awake" type="checkbox" /> Keep the screen on while a timer runs</label>
         <p class="hint">A web app on iPhone can be paused in the background, so a timer may ring late. When you come back, I tell you how long ago it ended.</p>
+        <h3>Quiet rituals</h3>
+        <label class="inline"><input id="rit-weekly" type="checkbox" /> Sunday check-in (from 18:00)</label>
+        <label class="inline"><input id="rit-night" type="checkbox" /> End-of-day check-in</label>
+        <label>Start time <input id="rit-time" type="time" /></label>
+        <label class="inline"><input id="rit-speak" type="checkbox" /> Speak them aloud</label>
+        <p class="hint">Only when the app is open, at most once per week or evening, text only unless you turn on speaking. One question, a short answer, no sounds. After the Sunday check-in you can save a note to your wiki with one tap.</p>
+        <h3>Calendar</h3>
+        <label class="inline"><input id="cal-shortcut" type="checkbox" /> Add appointments through an iOS Shortcut</label>
+        <label>Shortcut name <input id="cal-shortcut-name" type="text" maxlength="60" autocomplete="off" autocapitalize="off" /></label>
+        <p class="hint">Needs the one-time “Mika Termin” Shortcut (see the guide). Turn this on only after you created it. Off: Mika offers a calendar file (.ics) instead. Details go only from this app to the Shortcuts app on this phone.</p>
         <h3>Live data</h3>
         <label class="inline"><input id="live-on" type="checkbox" /> Let Mika check weather and exchange rates</label>
         <p class="hint">When you ask about the weather or a currency, only the place name or the currency codes are sent, straight from this phone to Open-Meteo and Frankfurter (ECB rates). Your chat text and memory never leave the chat. Off by default. Weather data by Open-Meteo.com.</p>
@@ -82,7 +92,8 @@
         <div class="row"><button type="button" id="ics-btn">Add dates to Calendar (.ics)</button></div>
         <p class="hint">Backup without push: creates calendar events with alerts from your birthday, own dates and closing time. Made on this device only.</p>
         <h3>Look</h3>
-        <label>Scene <select id="s-scene"><option value="auto">Auto (time, season, holidays)</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option><option value="cozy">Cozy</option><option value="winter">Winter</option><option value="party">Party</option></select></label>
+        <label>Scene <select id="s-scene"><option value="auto">Auto (time of day, holidays)</option><option value="dawn">Dawn</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option><option value="cozy">Cozy</option><option value="winter">Winter</option><option value="party">Party</option></select></label>
+        <label>Seasonal decor <select id="s-decor"><option value="auto">Auto (snow and lights in December)</option><option value="off">Off</option></select></label>
         <label>Outfit <select id="s-outfit"><option value="auto">Auto (pyjamas at night, festive on occasions)</option><option value="casual">Casual</option><option value="pajama">Pajama</option><option value="festive">Festive</option></select></label>
         <ul class="mem" id="outfit-slots"></ul>
         <p class="hint">One model file per outfit, stored only on this device. Textures are shrunk to 1024 px on import. A missing outfit falls back to Casual.</p>
