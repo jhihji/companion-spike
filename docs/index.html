@@ -11,7 +11,7 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="icon" href="icon.svg" type="image/svg+xml" />
   <title>Mika</title>
-  <script type="module" crossorigin src="./assets/main-DBBBjcoJ.js"></script>
+  <script type="module" crossorigin src="./assets/main-CILt5E2L.js"></script>
   <link rel="modulepreload" crossorigin href="./assets/modulepreload-polyfill-P2Xu9kJm.js">
   <link rel="modulepreload" crossorigin href="./assets/preload-helper-DUTjbZNf.js">
   <link rel="modulepreload" crossorigin href="./assets/env-wEyYh7Mm.js">
@@ -67,6 +67,9 @@
         <div class="row"><button type="button" id="s-memory">Memory</button><button type="button" id="s-clear">Clear chat history</button></div>
         <div class="row"><button type="button" id="s-test">Test voice</button></div>
         <div class="row"><button type="button" id="s-model">Replace model</button><button type="button" id="s-del">Delete model</button></div>
+        <h3>Live data</h3>
+        <label class="inline"><input id="live-on" type="checkbox" /> Let Mika check weather and exchange rates</label>
+        <p class="hint">When you ask about the weather or a currency, only the place name or the currency codes are sent, straight from this phone to Open-Meteo and Frankfurter (ECB rates). Your chat text and memory never leave the chat. Off by default. Weather data by Open-Meteo.com.</p>
         <h3>Notifications</h3>
         <p class="hint" id="push-status" role="status"></p>
         <label class="inline"><input id="push-workend" type="checkbox" /> Closing-time reminder (time under Moments, Mon to Fri)</label>
