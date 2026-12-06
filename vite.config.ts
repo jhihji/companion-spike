@@ -23,7 +23,7 @@ export default defineConfig({
           { src: 'icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' },
         ],
       },
-      workbox: { globPatterns: ['**/*.{js,css,html,png,svg}'], globIgnores: ['**/tts-engine*', '**/tts-*.js', '**/kitten-*.js'], navigateFallbackDenylist: [/tts\.html/, /spike\.html/, /kitten\.html/], maximumFileSizeToCacheInBytes: 3_000_000, runtimeCaching: [{ urlPattern: /^https:\/\/cdn\.jsdelivr\.net\//, handler: 'CacheFirst', options: { cacheName: 'ai-voice-runtime', expiration: { maxEntries: 8 }, cacheableResponse: { statuses: [200] } } }, { urlPattern: /\.wasm$/, handler: 'CacheFirst', options: { cacheName: 'ai-voice-wasm', expiration: { maxEntries: 4 } } }] },
+      workbox: { importScripts: ['push-sw.js'], globPatterns: ['**/*.{js,css,html,png,svg}'], globIgnores: ['**/tts-engine*', '**/tts-*.js', '**/kitten-*.js'], navigateFallbackDenylist: [/vapid\.html/, /tts\.html/, /spike\.html/, /kitten\.html/], maximumFileSizeToCacheInBytes: 3_000_000, runtimeCaching: [{ urlPattern: /^https:\/\/cdn\.jsdelivr\.net\//, handler: 'CacheFirst', options: { cacheName: 'ai-voice-runtime', expiration: { maxEntries: 8 }, cacheableResponse: { statuses: [200] } } }, { urlPattern: /\.wasm$/, handler: 'CacheFirst', options: { cacheName: 'ai-voice-wasm', expiration: { maxEntries: 4 } } }] },
     }),
   ],
   build: { chunkSizeWarningLimit: 900, target: 'es2022', rollupOptions: { input: { main: 'index.html', spike: 'spike.html', tts: 'tts.html', kitten: 'kitten.html' }, output: { manualChunks(id: string) { if (id.includes('kokoro-js') || id.includes('@huggingface') || id.includes('onnxruntime') || id.includes('phonemizer')) return 'tts-engine'; } } } },

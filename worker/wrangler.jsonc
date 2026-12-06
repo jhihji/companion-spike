@@ -2,7 +2,9 @@
   "name": "companion-proxy",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
-  // Kein KV, kein R2, kein D1, keine Durable Objects: nichts wird gespeichert.
+  // Chat: zustandslos, nichts wird gespeichert. Push (optional): ein KV-Eintrag `subs` mit Abo-Adresse, Zeitzone, Feierabend-Uhrzeit und zwei Schaltern.
+  // KV-Bindung PUSH_KV und die Werte VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY (Secret) werden im Dashboard gesetzt (siehe README, Abschnitt Push).
+  "triggers": { "crons": ["*/5 * * * *"] },
   "observability": { "enabled": false },
   "ai": { "binding": "AI" },
   "ratelimits": [

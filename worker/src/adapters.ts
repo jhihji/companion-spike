@@ -8,6 +8,10 @@ export interface Env {
   LLM_BASE_URL?: string; // nur openai-compat, z. B. https://api.groq.com/openai/v1
   LLM_API_KEY?: string; // Secret, nur openai-compat
   ALLOWED_ORIGINS?: string;
+  PUSH_KV?: { get(k: string): Promise<string | null>; put(k: string, v: string): Promise<void> };
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
   RL?: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }
 

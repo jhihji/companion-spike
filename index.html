@@ -14,7 +14,7 @@
 </head>
 <body>
   <div id="app">
-    <div id="stage" data-scene="day"><div id="fx" aria-hidden="true"></div><canvas id="cv" aria-label="Mika"></canvas></div>
+    <div id="stage" data-scene="day"><div id="bg" aria-hidden="true"></div><div id="fx" aria-hidden="true"></div><canvas id="cv" aria-label="Mika"></canvas></div>
 
     <header id="top">
       <span id="chip" role="status" aria-live="polite">Starting…</span>
@@ -62,15 +62,27 @@
         <div class="row"><button type="button" id="s-memory">Memory</button><button type="button" id="s-clear">Clear chat history</button></div>
         <div class="row"><button type="button" id="s-test">Test voice</button></div>
         <div class="row"><button type="button" id="s-model">Replace model</button><button type="button" id="s-del">Delete model</button></div>
+        <h3>Notifications</h3>
+        <p class="hint" id="push-status" role="status"></p>
+        <label class="inline"><input id="push-workend" type="checkbox" /> Closing-time reminder (time under Moments, Mon to Fri)</label>
+        <label class="inline"><input id="push-occ" type="checkbox" /> Holidays and occasions (09:00)</label>
+        <div class="row"><button type="button" id="push-on">Turn on</button><button type="button" id="push-test">Send test (in 10 s)</button><button type="button" id="push-off">Turn off</button></div>
+        <p class="hint">Only the push address, your time zone and the closing time are stored on the server. Your birthday and own dates never leave this device.</p>
+        <div class="row"><button type="button" id="ics-btn">Add dates to Calendar (.ics)</button></div>
+        <p class="hint">Backup without push: creates calendar events with alerts from your birthday, own dates and closing time. Made on this device only.</p>
         <h3>Look</h3>
         <label>Scene <select id="s-scene"><option value="auto">Auto (time, season, holidays)</option><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option><option value="cozy">Cozy</option><option value="winter">Winter</option><option value="party">Party</option></select></label>
+        <label>Outfit <select id="s-outfit"><option value="auto">Auto (pyjamas at night, festive on occasions)</option><option value="casual">Casual</option><option value="pajama">Pajama</option><option value="festive">Festive</option></select></label>
+        <ul class="mem" id="outfit-slots"></ul>
+        <p class="hint">One model file per outfit, stored only on this device. Textures are shrunk to 1024 px on import. A missing outfit falls back to Casual.</p>
+        <label>Effects <select id="s-fx"><option value="auto">Auto (switches to Light if slow)</option><option value="full">Full (lamp flicker, dust, confetti)</option><option value="light">Light (static, smoothest)</option></select></label>
         <label>Hat <select id="s-hat"><option value="auto">Auto (holidays)</option><option value="none">None</option><option value="santa">Santa hat</option><option value="party">Party hat</option></select></label>
         <label>Top color <select id="s-tops"></select></label>
         <label>Bottom color <select id="s-bottoms"></select></label>
         <p class="hint">Colors work best on light clothing; dark clothing barely changes.</p>
         <h3>Moments</h3>
         <label>Closing-time reminder (Mon–Fri) <input id="s-workend" type="time" /></label>
-        <label>Birthday (MM-DD) <input id="s-birthday" type="text" inputmode="numeric" placeholder="e.g. 03-07" maxlength="5" /></label>
+        <label>Birthday <span class="pair"><select id="s-bd-m" aria-label="Birthday month"></select><select id="s-bd-d" aria-label="Birthday day"></select></span></label>
         <label>Other dates (one per line: MM-DD Name) <textarea id="s-custom" rows="3" placeholder="06-12 Anniversary"></textarea></label>
         <p class="hint">Stays on this device. On a special day only its name is sent to the AI so Mika can mention it. Reminders appear while the app is open.</p>
         <pre id="s-diag"></pre>

@@ -13,7 +13,7 @@
     "worker:dev": "wrangler dev --config worker/wrangler.jsonc",
     "worker:deploy": "wrangler deploy --config worker/wrangler.jsonc",
     "build:pages": "vite build --outDir docs --emptyOutDir",
-    "worker:bundle": "wrangler deploy --dry-run --outdir worker/bundle --config worker/wrangler.jsonc && node -e \"require('fs').copyFileSync('worker/bundle/index.js','worker/companion-worker.js')\""
+    "worker:bundle": "wrangler deploy --dry-run --outdir worker/bundle --config worker/wrangler.jsonc && node -e \"require('fs').copyFileSync('worker/worker/bundle/index.js','worker/companion-worker.js')\""
   },
   "dependencies": {
     "@pixiv/three-vrm": "^3.6.1",

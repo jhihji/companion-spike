@@ -25,3 +25,16 @@ export function mouthShape(level: number, happy: number): { aa: number; oh: numb
 
 /** Lidschlag wird schwächer, wenn das Lächeln die Augen schon verengt. */
 export const blinkScale = (happy: number): number => 1 - Math.min(0.7, Math.max(0, happy) * 1.5);
+
+/** Zielwerte mit Schläfrigkeit (Pyjama): mindestens leicht entspannte Augen. */
+export const SLEEPY_RELAXED = 0.26;
+export function exprTarget(mood: Mood, e: Expr, sleepy: boolean): number {
+  const v = MOOD_TARGET[mood][e] ?? 0;
+  return sleepy && e === 'relaxed' ? Math.max(v, SLEEPY_RELAXED) : v;
+}
+/** Pause bis zum nächsten Blinzeln (Sekunden); schläfrig etwas länger. */
+export const blinkGap = (rnd: () => number, sleepy: boolean): number => (sleepy ? 2.6 + rnd() * 4 : 2 + rnd() * 3.5);
+/** Dauer eines Lidschlags; schläfrig langsamer. */
+export const blinkDuration = (sleepy: boolean): number => (sleepy ? 0.3 : 0.18);
+/** Gelegentlich folgt direkt ein zweiter Lidschlag. */
+export const isDoubleBlink = (rnd: () => number): boolean => rnd() < 0.18;

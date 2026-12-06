@@ -2,21 +2,21 @@
 :root{--bg:#0f1115;--fg:#e8eaed;--mut:#9aa0a6;--acc:#8ab4f8;--glass:rgba(24,27,33,.62)}
 html,body{height:100%;margin:0;background:var(--bg);color:var(--fg);font-family:Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;overscroll-behavior:none}
 #app{position:fixed;inset:0;height:100dvh;overflow:hidden}
-#stage{position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 30%,#232a38 0%,#0f1115 70%)}
+#stage{position:absolute;inset:0;z-index:0;isolation:isolate;pointer-events:none;background:#0f1115}
 #cv{width:100%;height:100%;display:block;touch-action:none}
-#top{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:max(.9rem,env(safe-area-inset-top)) 1rem .5rem}
-#chip{font-size:.8rem;color:var(--mut);background:var(--glass);backdrop-filter:blur(10px);padding:.4rem .8rem;border-radius:999px}
-#gear{width:44px;height:44px;border-radius:50%;background:var(--glass);backdrop-filter:blur(10px);color:var(--fg);font-size:1.3rem}
-#setup{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2rem;gap:.75rem;background:rgba(15,17,21,.9)}
+#top{z-index:10;position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:max(.9rem,env(safe-area-inset-top)) 1rem .5rem}
+#chip{font-size:.8rem;color:var(--mut);background:var(--glass);padding:.4rem .8rem;border-radius:999px}
+#gear{width:44px;height:44px;border-radius:50%;background:var(--glass);color:var(--fg);font-size:1.3rem}
+#setup{z-index:20;position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2rem;gap:.75rem;background:rgba(15,17,21,.9)}
 #setup[hidden]{display:none}
 #setup h1{font-size:1.6rem;font-weight:500;margin:0}
 .filebtn{background:var(--acc);color:#0f1115;border-radius:999px;padding:.85rem 1.4rem;font-weight:500;min-height:44px;display:inline-flex;align-items:center;cursor:pointer}
 .filebtn input{position:absolute;opacity:0;width:1px;height:1px}
 .hint{color:var(--mut);font-size:.8rem;margin:.25rem 0}
-#sub{position:absolute;left:0;right:0;bottom:calc(max(.9rem,env(safe-area-inset-bottom)) + 82px);padding:0 1.25rem;text-align:center;font-size:1.05rem;line-height:1.45;text-shadow:0 1px 8px rgba(0,0,0,.6);pointer-events:none;max-height:32dvh;overflow:hidden;display:flex;flex-direction:column;gap:.35rem;justify-content:flex-end}
+#sub{z-index:9;position:absolute;left:0;right:0;bottom:calc(max(.9rem,env(safe-area-inset-bottom)) + 82px);padding:0 1.25rem;text-align:center;font-size:1.05rem;line-height:1.45;text-shadow:0 1px 8px rgba(0,0,0,.6);pointer-events:none;max-height:32dvh;overflow:hidden;display:flex;flex-direction:column;gap:.35rem;justify-content:flex-end}
 #you{color:var(--mut);font-size:.9rem}
-#bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:.6rem;padding:.75rem 1rem max(.9rem,env(safe-area-inset-bottom))}
-#txt{flex:1;min-width:0;background:var(--glass);backdrop-filter:blur(10px);color:var(--fg);border-radius:999px;padding:.85rem 1.1rem;font-size:16px;min-height:48px;outline:none}
+#bar{z-index:10;position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:.6rem;padding:.75rem 1rem max(.9rem,env(safe-area-inset-bottom))}
+#txt{flex:1;min-width:0;background:var(--glass);color:var(--fg);border-radius:999px;padding:.85rem 1.1rem;font-size:16px;min-height:48px;outline:none}
 #txt:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 #send{width:48px;height:48px;border-radius:50%;background:var(--glass);color:var(--acc);font-size:1.1rem}
 #mic{width:64px;height:64px;border-radius:50%;background:var(--acc);color:#0f1115;display:flex;align-items:center;justify-content:center;transition:transform .15s,background .2s}
@@ -55,16 +55,25 @@ dialog .row{align-items:center}
   #app{inset:0 auto 0 50%;width:min(520px,100vw);transform:translateX(-50%);box-shadow:0 0 80px rgba(0,0,0,.5)}
 }
 
-/* Szenen: ruhige Verläufe hinter Mika */
-#stage{transition:background .8s}
-#stage[data-scene=day]{background:radial-gradient(120% 90% at 50% 30%,#2b3a52 0%,#10141b 72%)}
-#stage[data-scene=sunset]{background:radial-gradient(120% 90% at 50% 30%,#4a3550 0%,#16121a 72%)}
-#stage[data-scene=night]{background:radial-gradient(120% 90% at 50% 30%,#1a2033 0%,#07080c 72%)}
-#stage[data-scene=cozy]{background:radial-gradient(120% 90% at 50% 30%,#4b3a2c 0%,#14100c 72%)}
-#stage[data-scene=winter]{background:radial-gradient(120% 90% at 50% 30%,#2c4560 0%,#0c1119 72%)}
-#stage[data-scene=party]{background:radial-gradient(120% 90% at 50% 30%,#4a2f5e 0%,#120c18 72%)}
-#fx{position:absolute;inset:0;overflow:hidden;pointer-events:none}
-#fx i{position:absolute;top:-10px;border-radius:50%;background:rgba(255,255,255,.8);animation:fall linear infinite}
-@keyframes fall{to{transform:translate3d(var(--dx,20px),105vh,0)}}
-@media (prefers-reduced-motion:reduce){#fx{display:none}}
+/* Szenen: einmal gerechnetes Bild, nur wenige leichte Ebenen werden animiert */
+#bg{position:absolute;inset:0;overflow:hidden}
+.bg-layer{position:absolute;inset:0;opacity:0;transition:opacity 1s ease}
+.bg-layer.on{opacity:1}
+.bg-img{width:100%;height:100%;display:block;object-fit:cover}
+#stage::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(to bottom,rgba(0,0,0,.28) 0,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 52%,rgba(0,0,0,.62) 100%)}
+#fx{position:absolute;inset:0;overflow:hidden;pointer-events:none;z-index:1}
+#fx i{position:absolute;top:auto;bottom:-12px;border-radius:50%;background:rgba(255,230,190,.9);animation:rise linear infinite}
+#fx[data-kind=confetti] i{top:-12px;bottom:auto;border-radius:1px;animation-name:confetti}
+.glow{position:absolute;border-radius:50%;animation:flick 3.4s ease-in-out infinite;will-change:opacity}
+.glow.still{animation:none}
+@keyframes rise{to{transform:translate3d(var(--dx,20px),-105vh,0)}}
+@keyframes confetti{to{transform:translate3d(var(--dx,20px),105vh,0) rotate(540deg)}}
+@keyframes flick{0%,100%{opacity:.75}20%{opacity:1}35%{opacity:.82}60%{opacity:.95}80%{opacity:.78}}
+#stage.paused *{animation-play-state:paused!important}
+@media (prefers-reduced-motion:reduce){#fx i{display:none}.glow{animation:none}}
+#cv{position:relative;z-index:2;pointer-events:none;transition:opacity .3s ease}
+/* Notbremse: erkennt die App, dass etwas Taps abfängt, wird die Bühne komplett durchlässig */
+.ui-safe #stage,.ui-safe #stage *{pointer-events:none!important}
+.ui-safe #top,.ui-safe #bar,.ui-safe #sub{z-index:50}
 dialog h3{font-size:.95rem;font-weight:500;margin:1rem 0 .2rem;color:var(--mut)}
+dialog .pair{display:flex;gap:.5rem}dialog .pair select{flex:1;min-width:0}

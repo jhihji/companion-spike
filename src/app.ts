@@ -2,21 +2,30 @@ import './app.css';
 import { registerSW } from 'virtual:pwa-register';
 import { AvatarPlayer } from './avatar/player';
 import { buildMessages, contextLine } from './core/persona';
-import { occasionsFor, resolveHat, resolveScene, normalizeMonthDay, dayKey, type Hat, type Scene } from './core/occasions';
+import { occasionsFor, resolveHat, resolveScene, normalizeMonthDay, monthDayFrom, daysInMonth, dayKey, type Hat, type Scene } from './core/occasions';
 import { workEndDue, workEndLine, workEndKey } from './core/reminders';
 import { TINTS } from './avatar/look';
+import { LIGHTS } from './avatar/scenes';
+import { Stage } from './ui/stage';
+import { needsLowMode } from './core/perf';
+import { MUST_BE_TAPPABLE, findBlocked } from './ui/guard';
 import { addExchange, applyConsolidation, clearMessages, clearSummary, confirmFact, consolidationMessages, emptyMemory, exportJson, importJson, memoryBlock, needsConsolidation, pendingCount, recentHistory, removeFact, type MemoryData } from './core/memory';
 import { loadMemory, saveMemory } from './store/memoryStore';
 import { parseMoodTag, type Mood } from './core/mood';
 import { ChatError, streamChat } from './net/client';
 import { loadSettings, saveSettings } from './store/settings';
-import { deleteModel, loadModel, saveModel } from './store/modelStore';
+import { availableOutfits, deleteModel, deleteOutfit, loadOutfit, saveOutfit } from './store/modelStore';
+import { OUTFITS, OUTFIT_LABEL, outfitHint, pickOutfit, wantedOutfit, type OutfitId } from './core/outfits';
+import { shrinkModel } from './avatar/shrink';
+import { deviceTz, disablePush, enablePush, pushState, syncPush, testPush, type PushState } from './platform/push';
+import { buildIcs, icsHasEvents } from './core/ics';
+import type { PushPrefs } from './core/pushplan';
 import type { GestureName } from './avatar/gestures';
 import { Listener } from './voice/listener';
 import { Speaker, voiceRank } from './voice/speaker';
 import { NeuralSpeaker } from './voice/neural-speaker';
 import type { VoiceOut } from './voice/types';
-import { daypart, greeting } from './core/greeting';
+import { daypart, greeting, proactiveDue, proactiveLine } from './core/greeting';
 import { decryptText, decryptWithVariants, encryptText, inspectEncrypted, isEncrypted, MIN_PASSWORD } from './core/crypto';
 import { addUsage, parseUsage, usageText } from './core/usage';
 import { AI_VOICES, DEFAULT_AI_VOICE, isKnownVoice, pickEngine } from './core/voice';
@@ -28,10 +37,10 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const settings = loadSettings();
 const player = new AvatarPlayer($('cv') as HTMLCanvasElement);
 if (location.search.includes('debug')) (window as unknown as { __mika?: unknown }).__mika = { player };
+let currentOutfit: OutfitId | null = null;
 const speaker = new Speaker();
 const neural = new NeuralSpeaker();
 neural.voice = isKnownVoice(settings.aiVoice) ? settings.aiVoice : DEFAULT_AI_VOICE;
-neural.speed = settings.aiSpeed;
 const anySpeaking = () => speaker.speaking || neural.speaking;
 const stopSpeech = () => { speaker.cancel(); neural.cancel(); };
 const unlockAudio = () => { speaker.unlock(); neural.unlock(); };
@@ -49,7 +58,13 @@ const chip = $('chip'), youEl = $('you'), replyEl = $('reply');
 const setChip = (t: string) => { chip.textContent = t; };
 const idleChip = () => setChip(settings.workerUrl ? 'Ready' : 'Demo mode');
 
-speaker.opts = { voiceName: settings.voiceName, pitch: settings.pitch, rate: settings.rate };
+/** Im Pyjama ruhiger sprechen: etwas langsamer und tiefer. */
+function applyVoiceOpts() {
+  const sleepy = currentOutfit === 'pajama';
+  neural.speed = settings.aiSpeed * (sleepy ? 0.92 : 1);
+  speaker.opts = { voiceName: settings.voiceName, pitch: settings.pitch * (sleepy ? 0.96 : 1), rate: settings.rate * (sleepy ? 0.92 : 1) };
+}
+applyVoiceOpts();
 
 const listener = new Listener({
   onInterim: (t) => { youEl.textContent = t; },
@@ -173,22 +188,25 @@ const ls = (k: string): string => { try { return localStorage.getItem(k) ?? ''; 
 const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ohne Speicher */ } };
 function firstSeen(): number | null { let v = Number(ls('companion.firstSeen')); if (!(v > 0)) { v = Date.now(); lsSet('companion.firstSeen', String(v)); } return v; }
 const todaysOccasions = (d = new Date()) => occasionsFor(d, { birthday: settings.birthday, custom: settings.customDates, firstSeen: firstSeen() });
-function chatContext() { const d = new Date(); return contextLine(daypart(d), WEEKDAYS[d.getDay()], todaysOccasions(d).map((o) => o.hint)); }
+function chatContext() { const d = new Date(); return contextLine(daypart(d), WEEKDAYS[d.getDay()], todaysOccasions(d).map((o) => o.hint), outfitHint(currentOutfit)); }
 const occasionSeen = (id: string, d: Date) => ls('companion.occasionSeen') === `${dayKey(d)}|` + id || ls('companion.occasionSeen').split(',').includes(`${dayKey(d)}|${id}`);
 function markOccasion(id: string, d: Date) { const keep = ls('companion.occasionSeen').split(',').filter((x) => x.startsWith(dayKey(d) + '|')); lsSet('companion.occasionSeen', [...keep, `${dayKey(d)}|${id}`].join(',')); }
 
 // ---- Look: Szene, Schnee, Kopfbedeckung, Kleidungsfarben
-function setSnow(on: boolean) {
-  const fx = $('fx');
-  if (!on) { fx.replaceChildren(); return; }
-  if (fx.childElementCount || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  for (let i = 0; i < 26; i++) { const f = document.createElement('i'); const sz = 2 + Math.random() * 3; f.style.cssText = `left:${Math.random() * 100}%;width:${sz}px;height:${sz}px;opacity:${0.4 + Math.random() * 0.5};animation-duration:${9 + Math.random() * 9}s;animation-delay:${-Math.random() * 14}s;--dx:${(Math.random() - 0.5) * 80}px`; fx.append(f); }
+const stage = new Stage($('stage') as HTMLElement, $('bg'), $('fx'));
+/** Prüft, ob Zahnrad, Mikrofon, Textfeld und Senden wirklich antippbar sind; sonst wird die Bühne durchlässig gemacht. */
+let blockedNow: string[] = [];
+function uiGuard() {
+  if (!($('setup') as HTMLElement).hidden || document.querySelector('dialog[open]')) return;
+  const probe = (id: string) => { const el = document.getElementById(id); if (!el) return 'absent' as const; const r = el.getBoundingClientRect(); if (!r.width || !r.height) return 'absent' as const; const t = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return t && el.contains(t) ? 'ok' as const : 'blocked' as const; };
+  blockedNow = findBlocked(MUST_BE_TAPPABLE, probe);
+  if (blockedNow.length) document.body.classList.add('ui-safe');
 }
 function applyLookNow() {
   const now = new Date(), occ = todaysOccasions(now);
   player.applyLook({ tops: settings.topsTint, bottoms: settings.bottomsTint, hat: resolveHat(settings.hat as Hat, occ) });
   const scene = resolveScene(settings.scene as Scene, now, occ);
-  ($('stage') as HTMLElement).dataset.scene = scene; setSnow(scene === 'winter');
+  void stage.setScene(scene); player.setLighting(LIGHTS[scene]); applyEffects();
 }
 
 // Sprechen: Begrüßung, Anlass oder Erinnerung. iOS erlaubt Ton erst nach einer Berührung.
@@ -223,10 +241,40 @@ function checkReminder() {
   deliver(workEndLine(), 'tease');
 }
 setInterval(checkReminder, 30_000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { applyLookNow(); checkReminder(); } });
+// Spontane Rückfrage aus dem Gedächtnis: nur bei offener App und längerer Ruhe, selten (höchstens 3 pro Tag).
+let lastActivity = Date.now();
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { lastActivity = Date.now(); }, true);
+function checkProactive() {
+  if (!greeted || document.hidden || !currentOutfit) return;
+  const now = Date.now(), day = dayKey(new Date());
+  const [dk, cnt] = (ls('companion.askDay') ?? '').split('|'); const asksToday = dk === day ? Number(cnt) || 0 : 0;
+  const busy = !!abort || anySpeaking() || listener.active || !!greetingPending || dlg.open || !($('setup') as HTMLElement).hidden || !!document.querySelector('dialog[open]');
+  if (!proactiveDue({ now, idleMs: now - lastActivity, lastAsk: Number(ls('companion.askAt')) || 0, asksToday, greetedAt: greetingAt, busy })) return;
+  const line = proactiveLine(mem); if (!line) return;
+  lsSet('companion.askAt', String(now)); lsSet('companion.askDay', `${day}|${asksToday + 1}`);
+  deliver(line, 'glance'); lastActivity = now;
+}
+setInterval(checkProactive, 30_000);
+// Sparmodus: bleibt die Bildrate über mehrere Sekunden unter 24/s, werden Partikel und Auflösung reduziert.
+const effectiveFx = (): 'full' | 'light' => settings.effects === 'auto' ? (ls('companion.lowPerf') === '1' ? 'light' : 'full') : settings.effects;
+function applyEffects() { const m = effectiveFx(); stage.setEffects(m); player.setLowQuality(m === 'light'); }
+setInterval(() => {
+  if (document.hidden || !player.loaded || settings.effects !== 'auto' || stage.mode === 'light') return;
+  if (needsLowMode(player.stats.summary())) { lsSet('companion.lowPerf', '1'); applyEffects(); }
+}, 6000);
+let hiddenAt = 0;
+let guardT = 0; window.addEventListener('resize', () => { clearTimeout(guardT); guardT = window.setTimeout(uiGuard, 400); });
+document.addEventListener('visibilitychange', () => {
+  stage.setPaused(document.hidden);
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  applyLookNow(); void ensureOutfit();
+  // iOS hält die App im Speicher: nach längerer Pause (oder neuem Tag) wie beim Start begrüßen, damit Anlässe und "schon wieder da?" greifen.
+  if (greeted && hiddenAt && !abort && !anySpeaking() && !listener.active && (Date.now() - hiddenAt > 20 * 60_000 || dayKey(new Date(hiddenAt)) !== dayKey(new Date()))) { greeted = false; showGreeting(true); }
+  checkReminder();
+});
 
-function showGreeting() {
-  if (greeted || abort || anySpeaking() || replyEl.textContent) return;
+function showGreeting(force = false) {
+  if (greeted || abort || anySpeaking() || (!force && replyEl.textContent)) return;
   greeted = true;
   const now = new Date();
   const occ = todaysOccasions(now).find((o) => !occasionSeen(o.id, now));
@@ -238,23 +286,88 @@ function showGreeting() {
 function lastSeen(): number | null { const v = Number(ls('companion.lastSeen')); return v > 0 ? v : null; }
 function markSeen() { lsSet('companion.lastSeen', String(Date.now())); }
 
-// ---- Modell
-async function applyModel(blob: Blob, persist: boolean) {
-  setChip('Loading model…'); $('setup-msg').textContent = '';
+// ---- Modell und Outfits
+let outfitLoading = false;
+const cvEl = $('cv') as HTMLCanvasElement;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Lädt ein Outfit-Modell in den Player (mit kurzem Überblenden, wenn schon eines steht). */
+async function applyModel(blob: Blob, outfit: OutfitId) {
+  const first = currentOutfit === null;
+  if (first) setChip('Loading model…'); else { cvEl.style.opacity = '0'; await sleep(320); }
+  $('setup-msg').textContent = '';
   try {
     const info = await player.loadBlob(blob);
-    if (persist) await saveModel(blob);
+    currentOutfit = outfit; player.sleepy = outfit === 'pajama'; applyVoiceOpts();
     ($('setup') as HTMLElement).hidden = true;
-    metrics.push({ model: info.sizeMB + ' MB', loadMs: info.loadMs });
-    idleChip(); applyLookNow();
-    showGreeting();
+    metrics.push({ model: info.sizeMB + ' MB', loadMs: info.loadMs, outfit });
+    applyLookNow(); setTimeout(uiGuard, 600);
+    if (first) { idleChip(); showGreeting(); }
   } catch (e) {
-    ($('setup') as HTMLElement).hidden = false;
-    $('setup-msg').textContent = e instanceof Error ? e.message : 'Could not load the model.';
-    setChip('No model');
-  }
+    if (first) { ($('setup') as HTMLElement).hidden = false; $('setup-msg').textContent = e instanceof Error ? e.message : 'Could not load the model.'; setChip('No model'); }
+    else console.warn('outfit load failed', e);
+    throw e;
+  } finally { cvEl.style.opacity = '1'; }
 }
-$('model-file').addEventListener('change', (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) void applyModel(f, true); });
+
+/** Wählt das passende Outfit (Einstellung, Tageszeit, Anlass, Rückfall) und lädt es. Wechselt nie mitten im Gespräch. */
+async function ensureOutfit(force = false) {
+  if (outfitLoading) return;
+  if (!force && currentOutfit && (abort || anySpeaking() || listener.active)) return;
+  outfitLoading = true;
+  try {
+    const now = new Date();
+    const avail = await availableOutfits();
+    const want = pickOutfit(wantedOutfit(settings.outfit, now, todaysOccasions(now)), avail);
+    if (!want) { ($('setup') as HTMLElement).hidden = false; if (!currentOutfit) setChip('No model'); return; }
+    if (want === currentOutfit) return;
+    const blob = await loadOutfit(want);
+    if (blob) await applyModel(blob, want);
+  } catch { /* Fehler sind bereits behandelt; das alte Outfit bleibt */ } finally { outfitLoading = false; refreshSlots(); }
+}
+
+/** Datei in einen Platz importieren: Texturen auf 1024 px verkleinern, speichern, gegebenenfalls sofort anzeigen. */
+async function importOutfit(o: OutfitId, f: File) {
+  const st = document.getElementById('slot-' + o); if (st) st.textContent = 'Shrinking textures… (may take up to a minute)';
+  try {
+    const small = await shrinkModel(f, 1024);
+    await saveOutfit(o, small);
+    ($('setup') as HTMLElement).hidden = true;
+    if (currentOutfit === null || currentOutfit === o) await applyModelFromSlot(o); else await ensureOutfit(true);
+  } catch (e) { if (st) st.textContent = e instanceof Error ? e.message : 'Could not import.'; return; }
+  refreshSlots();
+}
+async function applyModelFromSlot(o: OutfitId) { const b = await loadOutfit(o); if (b) { try { await applyModel(b, o); } catch { /* Meldung steht im Setup-Dialog */ } } }
+
+let slotTok = 0;
+function refreshSlots() {
+  const tok = ++slotTok;
+  void availableOutfits().then(async (avail) => {
+    for (const o of OUTFITS) {
+      if (tok !== slotTok) return;
+      const st = document.getElementById('slot-' + o); if (!st) continue;
+      let txt = 'empty';
+      if (avail.includes(o)) { const b = await loadOutfit(o); txt = (b ? (b.size / 1048576).toFixed(1) + ' MB' : 'stored') + (currentOutfit === o ? ' · wearing' : ''); }
+      st.textContent = txt;
+    }
+  });
+}
+const slotFile = document.createElement('input'); slotFile.type = 'file'; slotFile.hidden = true; document.body.append(slotFile);
+let slotTarget: OutfitId = 'casual';
+slotFile.addEventListener('change', () => { const f = slotFile.files?.[0]; slotFile.value = ''; if (f) void importOutfit(slotTarget, f); });
+(() => {
+  const ul = $('outfit-slots');
+  ul.replaceChildren(...OUTFITS.map((o) => {
+    const li = document.createElement('li'); const lab = document.createElement('span'); lab.append(OUTFIT_LABEL[o] + ': ');
+    const st = document.createElement('em'); st.id = 'slot-' + o; st.textContent = '…'; lab.append(st);
+    const pick = document.createElement('button'); pick.type = 'button'; pick.textContent = 'Choose file'; pick.addEventListener('click', () => { slotTarget = o; slotFile.click(); });
+    const del = document.createElement('button'); del.type = 'button'; del.textContent = 'Remove';
+    del.addEventListener('click', async () => { await deleteOutfit(o); refreshSlots(); void ensureOutfit(true); });
+    li.append(lab, pick, del); return li;
+  }));
+})();
+$('model-file').addEventListener('change', (e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) { $('setup-msg').textContent = 'Preparing…'; void importOutfit('casual', f); } });
+setInterval(() => { if (!document.hidden) void ensureOutfit(); }, 5 * 60_000);
 
 // ---- Einstellungen
 const dlg = $('settings') as HTMLDialogElement;
@@ -268,10 +381,12 @@ function fillVoices() {
   sVoice.value = settings.voiceName || ([...en][0]?.name ?? '');
 }
 if (speaker.available) window.speechSynthesis.addEventListener('voiceschanged', fillVoices);
-const persist = () => { neural.speed = settings.aiSpeed; neural.voice = isKnownVoice(settings.aiVoice) ? settings.aiVoice : DEFAULT_AI_VOICE; saveSettings(settings); speaker.opts = { voiceName: settings.voiceName, pitch: settings.pitch, rate: settings.rate }; listener.lang = settings.recLang; idleChip(); };
+const persist = () => { neural.voice = isKnownVoice(settings.aiVoice) ? settings.aiVoice : DEFAULT_AI_VOICE; saveSettings(settings); applyVoiceOpts(); listener.lang = settings.recLang; idleChip(); pushSyncSoon(); };
+const prefsNow = (): PushPrefs => ({ tz: deviceTz(), workEnd: settings.workEnd, workEndOn: settings.pushWorkEnd, occasionsOn: settings.pushOcc });
+let pushT = 0; const pushSyncSoon = () => { clearTimeout(pushT); pushT = window.setTimeout(() => { void syncPush(settings.workerUrl, prefsNow()); }, 1200); };
 function diag() {
   const i = player.info;
-  return JSON.stringify({ standalone: isStandalone(), mode: settings.workerUrl ? 'worker' : 'demo', render: i, last: metrics.slice(-5) }, null, 1);
+  return JSON.stringify({ standalone: isStandalone(), mode: settings.workerUrl ? 'worker' : 'demo', render: i, uiBlocked: blockedNow, effects: stage.mode, lowPerf: ls('companion.lowPerf') === '1', last: metrics.slice(-5) }, null, 1);
 }
 $('gear').addEventListener('click', () => {
   showUsage(); sWorker.value = settings.workerUrl; sLang.value = settings.recLang; sPitch.value = String(settings.pitch); sRate.value = String(settings.rate); ($('s-usemem') as HTMLInputElement).checked = settings.useMemory; sEngine.value = settings.engine; sAi.value = neural.voice; sAiSpeed.value = String(settings.aiSpeed); $('s-aispeed-v').textContent = sAiSpeed.value; showAi(); $('s-memory').textContent = pendingCount(mem) ? `Memory (${pendingCount(mem)} new)` : 'Memory'; fillVoices(); syncMoments();
@@ -284,17 +399,26 @@ sPitch.addEventListener('input', () => { settings.pitch = Number(sPitch.value); 
 sRate.addEventListener('input', () => { settings.rate = Number(sRate.value); persist(); });
 
 // Look und Momente
-const sScene = $('s-scene') as HTMLSelectElement, sHat = $('s-hat') as HTMLSelectElement, sTops = $('s-tops') as HTMLSelectElement, sBottoms = $('s-bottoms') as HTMLSelectElement;
-const sWorkEnd = $('s-workend') as HTMLInputElement, sBirthday = $('s-birthday') as HTMLInputElement, sCustom = $('s-custom') as HTMLTextAreaElement;
+const sOutfit = $('s-outfit') as HTMLSelectElement, sFx = $('s-fx') as HTMLSelectElement, sScene = $('s-scene') as HTMLSelectElement, sHat = $('s-hat') as HTMLSelectElement, sTops = $('s-tops') as HTMLSelectElement, sBottoms = $('s-bottoms') as HTMLSelectElement;
+const sWorkEnd = $('s-workend') as HTMLInputElement, sBdM = $('s-bd-m') as HTMLSelectElement, sBdD = $('s-bd-d') as HTMLSelectElement, sCustom = $('s-custom') as HTMLTextAreaElement;
 for (const sel of [sTops, sBottoms]) sel.replaceChildren(...TINTS.map((t) => { const o = document.createElement('option'); o.value = t.id; o.textContent = t.label; return o; }));
-const syncMoments = () => { sScene.value = settings.scene; sHat.value = settings.hat; sTops.value = settings.topsTint; sBottoms.value = settings.bottomsTint; sWorkEnd.value = settings.workEnd; sBirthday.value = settings.birthday; sCustom.value = settings.customDates; };
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const opt = (v: string, t: string) => { const o = document.createElement('option'); o.value = v; o.textContent = t; return o; };
+sBdM.replaceChildren(opt('', 'Month'), ...MONTHS.map((m, i) => opt(String(i + 1), m)));
+function fillDays(month: number, keep: number) { sBdD.replaceChildren(opt('', 'Day'), ...Array.from({ length: month ? daysInMonth(month) : 31 }, (_, i) => opt(String(i + 1), String(i + 1)))); sBdD.value = keep && keep <= (month ? daysInMonth(month) : 31) ? String(keep) : ''; }
+fillDays(0, 0);
+const commitBirthday = () => { const m = Number(sBdM.value), d = Number(sBdD.value); fillDays(m, d); settings.birthday = m && d ? (monthDayFrom(m, Number(sBdD.value)) ?? '') : ''; persist(); applyLookNow(); };
+sBdM.addEventListener('change', commitBirthday); sBdD.addEventListener('change', commitBirthday);
+const syncMoments = () => { pWe.checked = settings.pushWorkEnd; pOcc.checked = settings.pushOcc; void refreshPushUi(); sOutfit.value = settings.outfit; refreshSlots(); sFx.value = settings.effects; sScene.value = settings.scene; sHat.value = settings.hat; sTops.value = settings.topsTint; sBottoms.value = settings.bottomsTint; sWorkEnd.value = settings.workEnd; const bd = normalizeMonthDay(settings.birthday); const [bm, bdd] = bd ? bd.split('-').map(Number) : [0, 0]; sBdM.value = bm ? String(bm) : ''; fillDays(bm, bdd); sCustom.value = settings.customDates; };
+sOutfit.addEventListener('change', () => { settings.outfit = sOutfit.value as typeof settings.outfit; persist(); void ensureOutfit(true); });
+sFx.addEventListener('change', () => { settings.effects = sFx.value as typeof settings.effects; if (settings.effects === 'auto') lsSet('companion.lowPerf', ''); persist(); applyEffects(); });
 sScene.addEventListener('change', () => { settings.scene = sScene.value as Scene; persist(); applyLookNow(); });
 sHat.addEventListener('change', () => { settings.hat = sHat.value as Hat; persist(); applyLookNow(); });
 sTops.addEventListener('change', () => { settings.topsTint = sTops.value; persist(); applyLookNow(); });
 sBottoms.addEventListener('change', () => { settings.bottomsTint = sBottoms.value; persist(); applyLookNow(); });
-sWorkEnd.addEventListener('change', () => { settings.workEnd = sWorkEnd.value; persist(); });
-sBirthday.addEventListener('change', () => { const n = normalizeMonthDay(sBirthday.value); settings.birthday = n ?? ''; sBirthday.value = n ?? ''; persist(); applyLookNow(); });
-sCustom.addEventListener('change', () => { settings.customDates = sCustom.value.slice(0, 400); persist(); applyLookNow(); });
+// iOS löst "change" bei Textfeldern oft erst spät oder gar nicht aus, wenn man direkt auf "Done" tippt: bei jeder Eingabe und beim Schließen übernehmen.
+const commitText = () => { settings.workEnd = sWorkEnd.value; settings.customDates = sCustom.value.slice(0, 400); persist(); applyLookNow(); };
+sCustom.addEventListener('input', commitText); sWorkEnd.addEventListener('input', commitText); dlg.addEventListener('close', commitText);
 
 function sayTest() { unlockAudio(); stopSpeech(); const v = currentVoice(); v.begin(); v.say("Hello, I'm Mika. Nice to finally meet you."); v.finish?.(); }
 const PRESETS: Record<string, [number, number]> = { calm: [1.0, 0.95], cheeky: [1.2, 1.1], bright: [1.35, 1.15] };
@@ -306,7 +430,7 @@ document.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((b) => b.a
 $('s-test').addEventListener('click', () => sayTest());
 $('s-clear').addEventListener('click', () => { mem = clearMessages(mem); persistMemory(); youEl.textContent = ''; replyEl.textContent = ''; });
 $('s-model').addEventListener('click', () => { dlg.close(); ($('setup') as HTMLElement).hidden = false; });
-$('s-del').addEventListener('click', async () => { await deleteModel(); dlg.close(); ($('setup') as HTMLElement).hidden = false; });
+$('s-del').addEventListener('click', async () => { await deleteModel(); currentOutfit = null; dlg.close(); ($('setup') as HTMLElement).hidden = false; });
 $('s-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(diag()); $('s-copy').textContent = 'Copied ✓'; } catch { $('s-diag').textContent = diag(); } });
 
 
@@ -379,13 +503,47 @@ $('m-import').addEventListener('change', async (e) => {
 });
 $('m-wipe').addEventListener('click', () => { if ($('m-wipe').dataset.armed !== '1') { $('m-wipe').dataset.armed = '1'; $('m-wipe').textContent = 'Tap again to delete everything'; setTimeout(() => { $('m-wipe').dataset.armed = ''; $('m-wipe').textContent = 'Delete all memory'; }, 4000); return; } mem = emptyMemory(); persistMemory(); renderMemory(); $('m-wipe').dataset.armed = ''; $('m-wipe').textContent = 'Delete all memory'; });
 
+// ---- Benachrichtigungen (Push) und Kalender-Absicherung
+const pStatus = $('push-status'), pOn = $('push-on') as HTMLButtonElement, pOff = $('push-off') as HTMLButtonElement, pTest = $('push-test') as HTMLButtonElement;
+const pWe = $('push-workend') as HTMLInputElement, pOcc = $('push-occ') as HTMLInputElement;
+const PUSH_TEXT: Record<PushState, string> = {
+  unsupported: 'This browser cannot receive push notifications. The calendar backup below still works.',
+  'needs-install': 'Notifications only work in the installed app: open Mika from the Home Screen icon (Safari → Share → Add to Home Screen).',
+  denied: 'Notifications are blocked. Allow them in iPhone Settings → Notifications → Mika, then come back.',
+  off: 'Notifications are off.', on: 'Notifications are on.',
+};
+async function refreshPushUi(extra = '') {
+  const st = await pushState();
+  pStatus.textContent = extra || PUSH_TEXT[st];
+  pOn.hidden = st === 'on'; pOff.hidden = st !== 'on'; pTest.hidden = st !== 'on';
+  pOn.disabled = st === 'unsupported' || st === 'needs-install' || st === 'denied';
+}
+pWe.addEventListener('change', () => { settings.pushWorkEnd = pWe.checked; persist(); });
+pOcc.addEventListener('change', () => { settings.pushOcc = pOcc.checked; persist(); });
+pOn.addEventListener('click', async () => {
+  pOn.disabled = true; pStatus.textContent = 'Turning on…';
+  const r = await enablePush(settings.workerUrl, prefsNow());
+  await refreshPushUi(r.ok ? 'Notifications are on. Tap "Send test" to try it.' : r.error);
+});
+pOff.addEventListener('click', async () => { await disablePush(settings.workerUrl); await refreshPushUi(); });
+pTest.addEventListener('click', async () => {
+  const r = await testPush(settings.workerUrl, 10);
+  pStatus.textContent = r.ok ? 'Test sent. Lock your phone now: it should arrive within about 10 seconds.' : (r.error ?? 'Test failed.');
+});
+$('ics-btn').addEventListener('click', async () => {
+  const ics = buildIcs({ birthday: settings.birthday, custom: settings.customDates, workEnd: settings.workEnd });
+  if (!icsHasEvents(ics)) { pStatus.textContent = 'Nothing to add yet: set a birthday, own dates or a closing time under Moments first.'; return; }
+  const file = new File([ics], 'mika.ics', { type: 'text/calendar' });
+  try {
+    if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+  } catch (e) { if ((e as Error).name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = 'mika.ics'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+});
+
 // ---- Start
 (async () => {
   idleChip();
   mem = await loadMemory(); updateDot();
   if (settings.engine === 'ai') setTimeout(() => void neural.load(), 1500);
-  try {
-    const blob = await loadModel();
-    if (blob) await applyModel(blob, false); else { ($('setup') as HTMLElement).hidden = false; setChip('No model'); }
-  } catch { ($('setup') as HTMLElement).hidden = false; setChip('No model'); }
+  try { await ensureOutfit(true); } catch { ($('setup') as HTMLElement).hidden = false; setChip('No model'); }
 })();

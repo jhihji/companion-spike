@@ -11,8 +11,8 @@ Start every reply with exactly one mood tag in square brackets, chosen from: [mo
 export const BRIEF_HINT = 'Right now your voice is slow to render. Answer in at most two short sentences (under 30 words in total), unless the person explicitly asks for more.';
 
 /** Kurze Lage für die Antwort: Tageszeit, Wochentag, heutige Anlässe. Keine Uhrzeit, keine Namen. */
-export function contextLine(daypartName: string, weekday: string, occasionHints: string[] = []): string {
-  return `Context: it is ${daypartName} on ${weekday}.${occasionHints.length ? ' ' + occasionHints.slice(0, 2).join(' ') + ' You may mention it once, lightly.' : ''}`;
+export function contextLine(daypartName: string, weekday: string, occasionHints: string[] = [], outfitNote = ''): string {
+  return `Context: it is ${daypartName} on ${weekday}.${outfitNote ? ' ' + outfitNote + ' Do not mention it unless it fits.' : ''}${occasionHints.length ? ' ' + occasionHints.slice(0, 2).join(' ') + ' You may mention it once, lightly.' : ''}`;
 }
 
 export function buildMessages(history: ChatMessage[], userText: string, maxHistory = 12, memoryBlock = '', brief = false, context = ''): ChatMessage[] {

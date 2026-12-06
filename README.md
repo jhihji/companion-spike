@@ -29,6 +29,14 @@ Die fertige Datei ist `worker/companion-worker.js` (eine Datei, ca. 8 KB).
 5. Settings → Observability: Logs **aus** lassen.
 6. Die Worker-Adresse (`https://mika-proxy.DEINKONTO.workers.dev`) in der App unter Einstellungen → Worker address eintragen.
 
+## Push-Benachrichtigungen (optional, Stufe 4)
+Feste Texte für Feierabend (Mo bis Fr) und Feiertage, auch bei geschlossener App. Auf dem Server (Cloudflare KV, Schlüssel `subs`) liegen nur Abo-Adresse und Schlüssel des Geräts, Zeitzone, Feierabend-Uhrzeit und zwei Schalter. Geburtstag und eigene Daten bleiben auf dem Gerät.
+1. Schlüssel erzeugen: Seite `vapid.html` der App öffnen (im Browser, nichts wird gesendet), "Create keys".
+2. Cloudflare: KV-Namespace anlegen und im Worker als Bindung `PUSH_KV` eintragen; Variable `VAPID_PUBLIC_KEY`; Secret `VAPID_PRIVATE_KEY`; optional `VAPID_SUBJECT` (`mailto:…` oder eine https-Adresse, Standard: erste Herkunft aus `ALLOWED_ORIGINS`).
+3. Worker → Settings → Trigger Events → Cron `*/5 * * * *`.
+4. App: Einstellungen → Notifications → Turn on (nur in der installierten App, iOS ab 16.4).
+Fallback ohne Push: Einstellungen → "Add dates to Calendar (.ics)".
+
 ## Entwickeln
 ```
 npm install

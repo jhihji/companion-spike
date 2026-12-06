@@ -158,7 +158,7 @@ describe('Gesten', () => {
   it('Hüllkurve geht von 0 über 1 zurück auf 0', () => { expect(envelope(0)).toBe(0); expect(envelope(0.5)).toBe(1); expect(envelope(1)).toBe(0); expect(envelope(0.1)).toBeGreaterThan(0); });
   it('Posen sind klein und enden bei null', () => {
     for (const n of Object.keys(DURATION) as (keyof typeof DURATION)[]) {
-      for (const p of [0, 0.2, 0.5, 0.8, 1]) for (const [k, v] of Object.entries(gesturePose(n, p))) expect(Math.abs(v as number)).toBeLessThan(/^(arm|fore|wrist|swing)/.test(k) ? 1.8 : 0.25);
+      for (const p of [0, 0.2, 0.5, 0.8, 1]) for (const [k, v] of Object.entries(gesturePose(n, p))) expect(Math.abs(v as number)).toBeLessThan(/^(arm|fore|wrist|swing)/.test(k) ? 2.4 : 0.25);
       for (const v of Object.values(gesturePose(n, 1))) expect(Math.abs(v)).toBeLessThan(1e-9);
     }
   });
@@ -353,7 +353,7 @@ describe('Modellfehler, Persona-Kontext, Look', () => {
     const names = Object.keys(DURATION) as GestureName[];
     for (const n of names) for (let i = 0; i <= 20; i++) {
       const pose = gesturePose(n, i / 20, 1);
-      for (const [k, v] of Object.entries(pose)) { const lim = k.startsWith('arm') ? 1.2 : k.startsWith('fore') ? 1.5 : k.startsWith('wrist') ? 1.7 : k.startsWith('hips') ? 0.06 : 0.25; expect(Math.abs(v as number)).toBeLessThanOrEqual(lim); expect(Number.isFinite(v as number)).toBe(true); }
+      for (const [k, v] of Object.entries(pose)) { const idle = n === 'stretch' || n === 'hairTouch'; const lim = idle ? (k.startsWith('arm') ? 2.0 : k.startsWith('fore') ? 2.4 : k.startsWith('swing') ? 1.4 : 0.25) : k.startsWith('arm') ? 1.2 : k.startsWith('fore') ? 1.5 : k.startsWith('wrist') ? 1.7 : k.startsWith('hips') ? 0.06 : 0.25; expect(Math.abs(v as number)).toBeLessThanOrEqual(lim); expect(Number.isFinite(v as number)).toBe(true); }
     }
     expect(gesturePose('wave', 0).armR ?? 0).toBe(0); expect(gesturePose('wave', 1).armR ?? 0).toBeCloseTo(0, 5);
     expect(gesturePose('wave', 0.5).armR).toBeGreaterThan(1);
@@ -376,5 +376,105 @@ describe('Gesten verdoppeln sich nicht', () => {
     a.trigger('wave', 1); b.trigger('wave', 1); b.trigger('wave', 1);
     a.update(0.9); b.update(0.9);
     expect(b.update(0.1).armR).toBeCloseTo(a.update(0.1).armR, 6);
+  });
+});
+
+import { monthDayFrom, daysInMonth } from '../src/core/occasions';
+describe('Geburtstag: Eingabe', () => {
+  it('Monat und Tag ergeben MM-TT, Tag wird begrenzt', () => {
+    expect(monthDayFrom(12, 5)).toBe('12-05'); expect(monthDayFrom(2, 31)).toBe('02-29'); expect(monthDayFrom(4, 31)).toBe('04-30'); expect(monthDayFrom(0, 5)).toBeNull(); expect(monthDayFrom(5, 0)).toBeNull();
+    expect(daysInMonth(2)).toBe(29); expect(daysInMonth(12)).toBe(31);
+  });
+  it('tolerant gegenüber Strichen von iOS und Leerzeichen', () => {
+    expect(normalizeMonthDay('12–05')).toBe('12-05'); expect(normalizeMonthDay('12—5')).toBe('12-05'); expect(normalizeMonthDay('12 05')).toBe('12-05'); expect(normalizeMonthDay('12/5')).toBe('12-05');
+    expect(parseCustomDates('6–12 Anniversary')).toEqual([{ md: '06-12', name: 'Anniversary' }]);
+  });
+});
+
+import { LIGHTS, SCENES, SCENE_FX, mixColor, mixProfile, hueShift, profilesClose, sceneSvg, fxCount } from '../src/avatar/scenes';
+import { FrameStats, needsLowMode } from '../src/core/perf';
+describe('Szenen und Licht', () => {
+  it('jede Szene hat Licht, Partikelvorgabe und gültiges SVG unter 12 KB', () => {
+    for (const s of SCENES) {
+      expect(LIGHTS[s].key.intensity).toBeGreaterThan(0); expect(LIGHTS[s].key.intensity).toBeLessThanOrEqual(2); expect(LIGHTS[s].ambient.intensity).toBeLessThanOrEqual(1.3);
+      expect(SCENE_FX[s]).toBeDefined();
+      const svg = sceneSvg(s);
+      expect(svg.startsWith('<svg')).toBe(true); expect(svg.endsWith('</svg>')).toBe(true); expect(svg.length).toBeLessThan(12000);
+      expect(svg).not.toMatch(/https?:\/\/(?!www\.w3\.org)/); // keine Fremdquellen
+    }
+  });
+  it('Farben und Profile mischen sauber', () => {
+    expect(mixColor(0x000000, 0xffffff, 0)).toBe(0); expect(mixColor(0x000000, 0xffffff, 1)).toBe(0xffffff); expect(mixColor(0xff0000, 0x0000ff, 0.5)).toBe(0x800080);
+    const m = mixProfile(LIGHTS.day, LIGHTS.night, 0.5);
+    expect(m.key.intensity).toBeCloseTo((LIGHTS.day.key.intensity + LIGHTS.night.key.intensity) / 2, 6);
+    expect(profilesClose(LIGHTS.day, LIGHTS.day)).toBe(true); expect(profilesClose(LIGHTS.day, LIGHTS.night)).toBe(false);
+    expect(profilesClose(mixProfile(LIGHTS.day, LIGHTS.night, 0.001), LIGHTS.day)).toBe(true);
+  });
+  it('Farbton wandert, Grau bleibt grau, volle Runde ergibt die Ausgangsfarbe', () => {
+    expect(hueShift(0x808080, 0.3)).toBe(0x808080);
+    expect(hueShift(0xff4fa0, 1)).toBe(hueShift(0xff4fa0, 0)); expect(hueShift(0xff4fa0, 0.5)).not.toBe(0xff4fa0);
+  });
+  it('Sparmodus reduziert Partikel, nie auf negativ', () => { for (const s of SCENES) { expect(fxCount(s, true)).toBeLessThanOrEqual(fxCount(s, false)); expect(fxCount(s, true)).toBeGreaterThanOrEqual(0); } });
+  it('Bildzeiten: Durchschnitt, p95 und Sparmodus-Schwelle', () => {
+    const f = new FrameStats(); for (let i = 0; i < 100; i++) f.push(i < 95 ? 16.7 : 50);
+    const s = f.summary(); expect(s.n).toBe(100); expect(s.fps).toBeGreaterThan(50); expect(s.p95).toBeGreaterThanOrEqual(17);
+    expect(needsLowMode({ fps: 20, n: 200 })).toBe(true); expect(needsLowMode({ fps: 20, n: 10 })).toBe(false); expect(needsLowMode({ fps: 40, n: 200 })).toBe(false);
+    f.push(0); f.push(-3); f.push(99999); expect(f.count).toBe(100);
+    expect(new FrameStats().summary()).toEqual({ fps: 0, p95: 0, n: 0 });
+  });
+  it('Auto-Szene: abends gemütlich', () => {
+    const at = (h: number) => new Date(2026, 5, 10, h);
+    expect(resolveScene('auto', at(20), [])).toBe('cozy'); expect(resolveScene('auto', at(23), [])).toBe('night'); expect(resolveScene('auto', at(18), [])).toBe('sunset');
+  });
+});
+
+import { findBlocked, MUST_BE_TAPPABLE } from '../src/ui/guard';
+import { SCENE_GLOW } from '../src/avatar/scenes';
+describe('Bedienung bleibt frei, kein Schnee im Zimmer', () => {
+  it('findBlocked meldet nur verdeckte Elemente', () => {
+    expect(findBlocked(['a', 'b', 'c'], (id) => (id === 'b' ? 'blocked' : id === 'c' ? 'absent' : 'ok'))).toEqual(['b']);
+    expect(findBlocked(MUST_BE_TAPPABLE, () => 'ok')).toEqual([]);
+    expect([...MUST_BE_TAPPABLE]).toEqual(expect.arrayContaining(['gear', 'mic', 'txt', 'send']));
+  });
+  it('keine Szene hat fallenden Schnee; Partikel sind sparsam', () => {
+    for (const s of SCENES) { expect(['none', 'dust', 'confetti']).toContain(SCENE_FX[s].kind); expect(SCENE_FX[s].count).toBeLessThanOrEqual(12); }
+    expect(SCENE_FX.winter.kind).toBe('none');
+    expect(sceneSvg('winter')).toContain('<circle'); // Schnee nur im Fenster eingemalt
+  });
+  it('Szenen-SVG enthält keine Animation und keine Klassen (alles wird einmal gerechnet)', () => {
+    for (const s of SCENES) { const v = sceneSvg(s); expect(v).not.toMatch(/class=|<animate|<style|@keyframes/); }
+    expect(SCENE_GLOW.cozy).toBeDefined();
+  });
+});
+
+describe('gedämpfte Freude-Bewegung (excited)', () => {
+  it('Lachen und Hüpfen sind langsam und weich', () => {
+    expect(DURATION.laugh).toBeGreaterThanOrEqual(2.5);
+    expect(DURATION.bounce).toBeGreaterThanOrEqual(1.1);
+    // Spitzen-Schultergeschwindigkeit (rad/s) bleibt klein, Wackelfrequenz höchstens ca. 2 Hz
+    let vmax = 0, cross = 0, prev = 0;
+    const N = 400, dt = DURATION.laugh / N;
+    for (let i = 1; i <= N; i++) {
+      const a = gesturePose('laugh', (i - 1) / N).shoulderL ?? 0, b = gesturePose('laugh', i / N).shoulderL ?? 0;
+      vmax = Math.max(vmax, Math.abs(b - a) / dt);
+      const d = b - a; if (prev < 0 && d >= 0) cross++; prev = d;
+    }
+    expect(vmax).toBeLessThan(0.35); // vorher ca. 0,9
+    expect(cross / DURATION.laugh).toBeLessThanOrEqual(2);
+    expect(Math.abs(gesturePose('bounce', 0.5).hipsY ?? 0)).toBeLessThanOrEqual(0.01);
+  });
+});
+
+describe('ruhige Körperbewegung', () => {
+  it('höchstens zwei Gesten gleichzeitig, Nicken und Handgesten langsam', () => {
+    const gp = new GesturePlayer(); gp.trigger('nodSmall'); gp.trigger('explainR'); gp.trigger('sway');
+    const pose = gp.update(0.2); expect(gp.busy).toBe(true);
+    expect(pose.headX).toBe(0); // das älteste (nodSmall) wurde von der dritten Geste verdrängt: nur zwei laufen
+    expect(pose.armR).toBeGreaterThan(0);
+    expect(DURATION.nodSmall).toBeGreaterThanOrEqual(0.9);
+    expect(DURATION.explainR).toBeGreaterThanOrEqual(2.2);
+    let vmax = 0; const N = 300, dt = DURATION.explainR / N;
+    for (let i = 1; i <= N; i++) { const w = (q: number) => (gesturePose('explainR', q).foreR ?? 0) - 1.1 * envelope(q, 0.25, 0.75); vmax = Math.max(vmax, Math.abs(w(i / N) - w((i - 1) / N)) / dt); }
+    expect(vmax).toBeLessThan(0.2); // vorher ca. 0,67; Wackeln des Unterarms (rad/s), ohne das Anheben
   });
 });

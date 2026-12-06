@@ -51,3 +51,21 @@ export function greeting({ now, lastSeen, mem, rnd = Math.random }: GreetingInpu
   }
   return { ...base };
 }
+
+const ASKS = [
+  'Random thought. I remember this: {f}. Is that still true?',
+  'Hey, quick question. Earlier you told me: {f}. How is that going?',
+  'I keep thinking about this: {f}. Tell me more?',
+];
+/** Spontane Rückfrage zu einem bestätigten Fakt (ohne Server); null, wenn es keinen gibt. */
+export function proactiveLine(mem: MemoryData, rnd: () => number = Math.random): Greeting | null {
+  const facts = mem.facts.filter((f) => f.status === 'confirmed');
+  if (!facts.length) return null;
+  const f = pick(facts, rnd).text.replace(/\s+/g, ' ').trim().replace(/[.!?]+$/, '');
+  return { mood: 'thinking', text: pick(ASKS, rnd).replace('{f}', f) };
+}
+export interface ProactiveState { now: number; idleMs: number; lastAsk: number; asksToday: number; greetedAt: number; busy: boolean }
+/** Wann Mika von sich aus nachfragen darf: nach 3 Minuten Ruhe, höchstens alle 25 Minuten und dreimal pro Tag, nicht direkt nach der Begrüßung. */
+export function proactiveDue(s: ProactiveState): boolean {
+  return !s.busy && s.idleMs >= 180_000 && s.now - s.lastAsk >= 25 * 60_000 && s.asksToday < 3 && s.now - s.greetedAt >= 120_000;
+}

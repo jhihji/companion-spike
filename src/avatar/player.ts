@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM } from '@pixiv/three-vrm';
 import type { Mood } from '../core/mood';
-import { GesturePlayer, ZERO, pickGesture, pickSpeakGesture, type GestureName, type Pose } from './gestures';
+import { GesturePlayer, ZERO, idleGestureDelay, pickGesture, pickIdleGesture, pickSpeakGesture, type GestureName, type Pose } from './gestures';
 
-import { EXPR, EXPR_RATE, MOOD_TARGET, MOUTH_RATE, blinkScale, mouthShape } from './expression';
+import { EXPR, EXPR_RATE, MOUTH_RATE, blinkDuration, blinkGap, blinkScale, exprTarget, isDoubleBlink, mouthShape } from './expression';
 import { computeFraming } from './framing';
 import { applyTints, buildHat } from './look';
+import { LIGHTS, hueShift, mixProfile, profilesClose, type LightProfile } from './scenes';
+import { FrameStats } from '../core/perf';
 
 
 /** Drehrichtungen der Arme am VRM (am Modell geprüft). */
@@ -35,6 +37,9 @@ export class AvatarPlayer {
   private look = { tops: 'original', bottoms: 'original', hat: 'none' as 'none' | 'santa' | 'party' };
   private headY = 1.4;
   private hatExtra = 0;
+  readonly stats = new FrameStats();
+  private amb!: THREE.AmbientLight; private key!: THREE.DirectionalLight; private rim!: THREE.DirectionalLight;
+  private lightCur: LightProfile = LIGHTS.day; private lightTarget: LightProfile = LIGHTS.day; private hueT = 0;
   private shiftZ = 0; private shiftTarget = 0; private nextShift = 5; private nextMoodGesture = 3;
   private nextSpeakNod = 2; private nextListenNod = 3;
   /** Wird auf true gesetzt, solange Gesten erlaubt sind (aus bei reduzierter Bewegung). */
@@ -44,17 +49,34 @@ export class AvatarPlayer {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.scene.add(new THREE.AmbientLight(0xffffff, 1.1));
-    const dl = new THREE.DirectionalLight(0xffffff, 1.6); dl.position.set(1, 2, 2); this.scene.add(dl);
+    this.amb = new THREE.AmbientLight(0xffffff, 1.1); this.scene.add(this.amb);
+    this.key = new THREE.DirectionalLight(0xffffff, 1.6); this.key.position.set(1, 2, 2); this.scene.add(this.key);
+    this.rim = new THREE.DirectionalLight(0xffffff, 0); this.rim.position.set(-1.2, 1.6, -2); this.scene.add(this.rim);
+    this.applyLights(this.lightCur);
     this.camera.position.set(0, 1.3, 1.7); this.camera.lookAt(0, 1.3, 0);
     new ResizeObserver(() => this.resize()).observe(canvas.parentElement ?? canvas);
     this.resize();
-    const loop = () => { requestAnimationFrame(loop); this.frame(); };
+    // Im Leerlauf (kein Sprechen, Zuhören oder Geste) reichen 30 Bilder pro Sekunde: weniger Last, mehr Luft für Eingaben.
+    let last = 0;
+    const loop = (ts: number) => { requestAnimationFrame(loop); if (this.idle && ts - last < 31) return; last = ts; this.frame(); };
     requestAnimationFrame(loop);
   }
 
+  /** Lichtstimmung der Szene; wird weich überblendet. */
+  setLighting(p: LightProfile, instant = false) { this.lightTarget = p; if (instant) { this.lightCur = p; this.applyLights(p); } }
+  private applyLights(p: LightProfile, hue = 0) {
+    this.amb.color.setHex(p.ambient.color); this.amb.intensity = p.ambient.intensity;
+    this.key.color.setHex(p.key.color); this.key.intensity = p.key.intensity; this.key.position.set(...p.key.dir);
+    this.rim.color.setHex(p.cycle ? hueShift(p.rim.color, hue) : p.rim.color); this.rim.intensity = p.rim.intensity;
+  }
+  /** Sparmodus: niedrigere Auflösung. */
+  sleepy = false;
+  private idleT = 0; private idleNext = idleGestureDelay();
+  private lowQ = false;
+  setLowQuality(low: boolean) { if (low === this.lowQ) return; this.lowQ = low; this.renderer.setPixelRatio(low ? Math.min(devicePixelRatio, 1.5) : Math.min(devicePixelRatio, 2)); this.resize(); }
+  private get idle() { return !this.speaking && !this.listening && !this.gestures.busy && this.mouthOverride === null && this.mouth < 0.02; }
   get loaded() { return this.vrm !== null; }
-  get info() { return { triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, pixelRatio: this.renderer.getPixelRatio() }; }
+  get info() { return { triangles: this.renderer.info.render.triangles, geometries: this.renderer.info.memory.geometries, textures: this.renderer.info.memory.textures, pixelRatio: this.renderer.getPixelRatio(), ...this.stats.summary() }; }
 
   setMood(m: Mood) {
     const changed = m !== this.mood;
@@ -147,18 +169,24 @@ export class AvatarPlayer {
   }
 
   private frame() {
-    const dt = Math.min(this.clock.getDelta(), 0.1);
+    const rawDt = this.clock.getDelta();
+    this.stats.push(rawDt * 1000);
+    const dt = Math.min(rawDt, 0.1);
+    if (this.lightCur !== this.lightTarget || this.lightTarget.cycle) {
+      this.lightCur = mixProfile(this.lightCur, this.lightTarget, 1 - Math.exp(-dt * 1.6));
+      if (profilesClose(this.lightCur, this.lightTarget)) this.lightCur = this.lightTarget;
+      this.hueT += dt * 0.04; this.applyLights(this.lightCur, this.hueT);
+    }
     const t = this.clock.elapsedTime;
     const v = this.vrm;
     if (v) {
       const em = v.expressionManager;
       if (em) {
-        const tgt = MOOD_TARGET[this.mood];
-        for (const e of EXPR) { const g = tgt[e] ?? 0; this.cur[e] = (this.cur[e] ?? 0) + (g - (this.cur[e] ?? 0)) * Math.min(1, dt * EXPR_RATE); em.setValue(e, this.cur[e]); }
+        for (const e of EXPR) { const g = exprTarget(this.mood, e, this.sleepy); this.cur[e] = (this.cur[e] ?? 0) + (g - (this.cur[e] ?? 0)) * Math.min(1, dt * EXPR_RATE); em.setValue(e, this.cur[e]); }
         const happy = this.cur.happy ?? 0;
         this.nextBlink -= dt;
-        if (this.nextBlink <= 0 && this.blinkT < 0) { this.blinkT = 0; this.nextBlink = 2 + Math.random() * 3.5; }
-        if (this.blinkT >= 0) { this.blinkT += dt; const p = this.blinkT / 0.18; em.setValue('blink', (p < 1 ? Math.sin(p * Math.PI) : 0) * blinkScale(happy)); if (p >= 1) this.blinkT = -1; }
+        if (this.nextBlink <= 0 && this.blinkT < 0) { this.blinkT = 0; this.nextBlink = blinkGap(Math.random, this.sleepy); }
+        if (this.blinkT >= 0) { this.blinkT += dt; const p = this.blinkT / blinkDuration(this.sleepy); em.setValue('blink', (p < 1 ? Math.sin(p * Math.PI) : 0) * blinkScale(happy)); if (p >= 1) { this.blinkT = -1; if (!this.sleepy && isDoubleBlink(Math.random)) this.nextBlink = 0.14; } }
         // Lippenbewegung: weiche Öffnung mit fester Obergrenze, beim Lächeln weniger weit
         this.mouthTimer -= dt;
         if (this.mouthTimer <= 0) { this.mouthTimer = 0.08 + Math.random() * 0.09; this.mouthTarget = this.speaking ? 0.2 + Math.random() * 0.55 : 0; }
@@ -189,11 +217,14 @@ export class AvatarPlayer {
         // kleine Nicker beim Sprechen (Betonung) und Zuhören („mhm"); beim Sprechen öfter eine zur Stimmung passende Geste
         if (this.speaking) {
           this.nextSpeakNod -= dt;
-          if (this.nextSpeakNod <= 0) { this.gestures.trigger('nodSmall'); this.nextSpeakNod = 2.2 + Math.random() * 3; }
+          if (this.nextSpeakNod <= 0) { if (this.gestures.busy) this.nextSpeakNod = 0.8; else { this.gestures.trigger('nodSmall'); this.nextSpeakNod = 3.5 + Math.random() * 3.5; } }
           this.nextMoodGesture -= dt;
-          if (this.nextMoodGesture <= 0) { const g = pickSpeakGesture(this.mood); if (g) this.gestures.trigger(g); this.nextMoodGesture = (this.mood === 'cheeky' || this.mood === 'laughing' ? 2.4 : 3.6) + Math.random() * 3; }
+          if (this.nextMoodGesture <= 0) { if (this.gestures.busy) this.nextMoodGesture = 0.8; else { const g = pickSpeakGesture(this.mood); if (g) this.gestures.trigger(g); this.nextMoodGesture = (this.mood === 'cheeky' || this.mood === 'laughing' ? 3.4 : 4.2) + Math.random() * 3; } }
         }
         if (this.listening) { this.nextListenNod -= dt; if (this.nextListenNod <= 0) { this.gestures.trigger('nodSmall'); this.nextListenNod = 2.8 + Math.random() * 3; } }
+        // Ruhe-Geste nach längerer Stille (nicht beim Sprechen, Zuhören oder während einer anderen Geste)
+        if (this.speaking || this.listening || this.gestures.busy) this.idleT = 0;
+        else { this.idleT += dt; if (this.idleT >= this.idleNext) { this.gestures.trigger(pickIdleGesture(this.sleepy)); this.idleT = 0; this.idleNext = idleGestureDelay(); } }
         // Gewichtsverlagerung: alle paar Sekunden ein neues, sanftes Ziel
         this.nextShift -= dt;
         if (this.nextShift <= 0) { this.shiftTarget = (Math.random() - 0.5) * (this.mood === 'cheeky' ? 0.08 : 0.055); this.nextShift = 5 + Math.random() * 6; }
@@ -206,24 +237,24 @@ export class AvatarPlayer {
       // Kopf: Grundhaltung, Geste, Blick und ein ruhiges, nie ganz gleiches Treiben (Summe mehrerer Sinuswellen)
       if (head) {
         head.rotation.z = this.tilt.z + g.headZ + live * (Math.sin(t * 0.53 + 2) * 0.02 - this.shiftZ * 0.5);
-        head.rotation.x = this.tilt.x + g.headX + this.lookY + live * Math.sin(t * 0.71) * 0.012 + (this.speaking ? Math.sin(t * 5) * 0.012 : 0);
+        head.rotation.x = this.tilt.x + g.headX + this.lookY + live * Math.sin(t * 0.71) * 0.012 + (this.speaking ? Math.sin(t * 3) * 0.008 : 0);
         head.rotation.y = this.lookX + g.headY + live * (Math.sin(t * 0.37) * 0.025 + Math.sin(t * 0.91 + 1) * 0.012);
       }
       if (chest) chest.rotation.x = breath * 0.02 * live + g.chestX + (this.listening ? 0.04 : 0);
       if (spine) { spine.rotation.z = Math.sin(t * 0.6) * 0.012 * live + g.spineZ - this.shiftZ * 0.6; spine.rotation.x = Math.sin(t * 1.5 - 0.4) * 0.008 * live; }
       if (hips) {
         hips.rotation.z = g.hipsZ + this.shiftZ;
-        hips.position.y = this.hipsBase + g.hipsY + (this.speaking && live ? Math.sin(t * 4.2) * 0.0018 : 0);
+        hips.position.y = this.hipsBase + g.hipsY + (this.speaking && live ? Math.sin(t * 2.6) * 0.0012 : 0);
       }
       const sl = h?.getNormalizedBoneNode('leftShoulder'), sr = h?.getNormalizedBoneNode('rightShoulder');
       if (sl) sl.rotation.z = g.shoulderL + breath * 0.012 * live;
       if (sr) sr.rotation.z = g.shoulderR - breath * 0.012 * live;
       // Arme: leichtes Mitschwingen mit Atmung, beim Sprechen etwas mehr
-      const amp = (this.speaking ? 0.03 : 0.012) * live;
+      const amp = (this.speaking ? 0.02 : 0.012) * live;
       const lu = h?.getNormalizedBoneNode('leftUpperArm'), ru = h?.getNormalizedBoneNode('rightUpperArm');
       const lf = h?.getNormalizedBoneNode('leftLowerArm'), rf = h?.getNormalizedBoneNode('rightLowerArm');
-      if (lu) { lu.rotation.z = -1.2 + g.armL + Math.sin(t * 1.5 + 0.3) * 0.012 * live + Math.sin(t * 2.1) * amp; lu.rotation.x = ARM_SWING * g.swingL; }
-      if (ru) { ru.rotation.z = 1.2 - g.armR - Math.sin(t * 1.5 + 0.3) * 0.012 * live - Math.sin(t * 1.9 + 1) * amp; ru.rotation.x = ARM_SWING * g.swingR; }
+      if (lu) { lu.rotation.z = -1.2 + g.armL + Math.sin(t * 1.5 + 0.3) * 0.012 * live + Math.sin(t * 1.4) * amp; lu.rotation.x = ARM_SWING * g.swingL; }
+      if (ru) { ru.rotation.z = 1.2 - g.armR - Math.sin(t * 1.5 + 0.3) * 0.012 * live - Math.sin(t * 1.3 + 1) * amp; ru.rotation.x = ARM_SWING * g.swingR; }
       if (lf) { lf.rotation.y = FORE_DIR * g.foreL; lf.rotation.z = -0.1 - UP_DIR * g.wristL; }
       if (rf) { rf.rotation.y = FORE_DIR * g.foreR; rf.rotation.z = 0.1 + UP_DIR * g.wristR; }
       v.update(dt);

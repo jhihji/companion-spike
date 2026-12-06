@@ -31,7 +31,7 @@ export function islamicDate(d: Date): { month: number; day: number } | null {
 export function parseCustomDates(raw: string): { md: string; name: string }[] {
   const out: { md: string; name: string }[] = [];
   for (const line of raw.split(/\r?\n/)) {
-    const m = /^\s*(\d{1,2})[-./](\d{1,2})\s+(.{1,40}?)\s*$/.exec(line);
+    const m = /^\s*(\d{1,2})\s*[-–—−./]\s*(\d{1,2})\s+(.{1,40}?)\s*$/.exec(line);
     if (!m) continue;
     const mo = Number(m[1]), da = Number(m[2]);
     if (mo < 1 || mo > 12 || da < 1 || da > 31) continue;
@@ -43,7 +43,7 @@ export function parseCustomDates(raw: string): { md: string; name: string }[] {
 
 /** "MM-TT" aus Eingaben wie 3-7, 03.07 oder 03-07; sonst null. */
 export function normalizeMonthDay(raw: string): string | null {
-  const m = /^\s*(\d{1,2})[-./](\d{1,2})\s*$/.exec(raw);
+  const m = /^\s*(\d{1,2})\s*[-–—−./\s]\s*(\d{1,2})\s*$/.exec(raw);
   if (!m) return null;
   const mo = Number(m[1]), da = Number(m[2]);
   return mo >= 1 && mo <= 12 && da >= 1 && da <= 31 ? `${pad(mo)}-${pad(da)}` : null;
@@ -92,10 +92,18 @@ export function resolveScene(setting: Scene, date: Date, occ: Occasion[]): Exclu
   const s = seasonScene(date);
   if (s && s !== 'auto') return s;
   const h = date.getHours();
-  return h >= 6 && h < 17 ? 'day' : h >= 17 && h < 20 ? 'sunset' : h >= 20 || h < 5 ? 'night' : 'day';
+  return h >= 6 && h < 17 ? 'day' : h >= 17 && h < 19 ? 'sunset' : h >= 19 && h < 23 ? 'cozy' : h >= 23 || h < 5 ? 'night' : 'day';
 }
 
 export function resolveHat(setting: Hat, occ: Occasion[]): Exclude<Hat, 'auto'> {
   if (setting !== 'auto') return setting;
   return (occ.find((x) => x.hat && x.hat !== 'auto')?.hat as Exclude<Hat, 'auto'> | undefined) ?? 'none';
+}
+
+/** Höchstzahl der Tage eines Monats (Februar mit 29, damit der 29.2. wählbar bleibt). */
+export function daysInMonth(month: number): number { return [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][Math.min(12, Math.max(1, month)) - 1]; }
+/** "MM-TT" aus Monat und Tag (Tag wird auf den Monat begrenzt); null, wenn einer fehlt. */
+export function monthDayFrom(month: number, day: number): string | null {
+  if (!(month >= 1 && month <= 12) || !(day >= 1)) return null;
+  return `${pad(month)}-${pad(Math.min(day, daysInMonth(month)))}`;
 }
